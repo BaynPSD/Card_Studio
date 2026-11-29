@@ -253,3 +253,8 @@ L'ancien Studio (onglet de `index.html`) reste intact ; `index.html` a un lien v
 - « ✨ Voir en holo » du Card maker → `holo.html#from-editor`.
 - Corrigé : effets Écarlate & Violet (pokemon-cards-151) qui affichaient le calque Studio par-dessus la carte ; `DEFAULT_FILES` en URL absolues (une `url()` relative dans une variable CSS était résolue depuis `css/` → 404 sur card.webp / card_foil.webp) ; vignette « Couche avant » vide masquée.
 - Local : `lancer-local.bat` (Windows, serveur PowerShell `tools/serve.ps1`, port 8080→8099, ouvre le navigateur) / `lancer-local.command` (Mac/Linux, python http.server). Pas de file:// (export bloqué).
+
+## 🧿 Parallaxe multicouche
+- Card maker : chaque calque a `depth` (-100 arrière … +100 avant, 0 = fixe). Rendu : `<g class="plx" data-d>` autour du calque. Aperçu (bouton « 🧿 Parallaxe » / Image Lab) : `plxApply(nx, ny)` décale chaque plan de `nx·d·28px·intensité` + sur-échelle (bords jamais visibles) + léger tilt 3D de la carte. `project.plxAmount` = intensité.
+- Image Lab → « Importer des calques parallaxe… » : multi-PNG, triés par nom (noms « L1…L12 » = L1 devant, comme la planche), insérés au-dessus de l'illustration (masquée), format carte → plein cadre, sinon « tout voir » centré ; puis `spreadDepths()` (-80 → +80 selon l'ordre, hors fond/fondu/cadre/logo/textes). Bouton « Répartir les profondeurs ».
+- ✨ Voir en holo : image aplatie (2×) + 1 PNG transparent par groupe CONSÉCUTIF de même profondeur (1.5×), stockés en IndexedDB (`cardstudio` / `kv` / `holo`). holo.html : `setParallaxStack()` crée `.card__stack` (au-dessus de l'image, sous shine/glare) ; chaque plan bouge avec `--par-x/--par-y` × `--d`, case « 🧿 Parallaxe multicouche ». Uploader une autre carte retire les plans.

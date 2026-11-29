@@ -2119,18 +2119,63 @@ card.addEventListener("dblclick", (e) => {
 /* ---------- carte envoyée depuis l'éditeur (editor.html → « Voir en holo ») ---------- */
 (function fromEditor() {
   if (location.hash !== "#from-editor") return;
-  let d = null;
-  try { d = localStorage.getItem("cardstudio.holo"); } catch (e) {}
-  if (!d) return;
-  setTimeout(() => {
+  const idbGet = (key) => new Promise((res) => {
     try {
-      const f = dataURLToFile(d, "carte-editeur.webp");
+      const rq = indexedDB.open("cardstudio", 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore("kv");
+      rq.onerror = () => res(null);
+      rq.onsuccess = () => {
+        const g = rq.result.transaction("kv").objectStore("kv").get(key);
+        g.onsuccess = () => res(g.result || null);
+        g.onerror = () => res(null);
+      };
+    } catch (e) { res(null); }
+  });
+  setTimeout(async () => {
+    try {
+      const pack = await idbGet("holo");
+      let flat = null;
+      if (pack && pack.flat) flat = new File([pack.flat], "carte-editeur.webp", { type: "image/webp" });
+      else {
+        const d = localStorage.getItem("cardstudio.holo");
+        if (d) flat = dataURLToFile(d, "carte-editeur.webp");
+      }
+      if (!flat) return;
       document.querySelector('.tab[data-tab="card"]').click();
-      setSlotFile("card", f);
+      setSlotFile("card", flat);
+      if (pack && pack.layers && pack.layers.length > 1) setParallaxStack(pack.layers, pack.amount ?? 1);
       history.replaceState(null, "", location.pathname);
     } catch (e) { console.warn("import éditeur", e); }
   }, 300);
 })();
+
+/* ---------- 🧿 parallaxe multicouche (plans envoyés par le Card maker) ---------- */
+function setParallaxStack(layers, amount = 1) {
+  const front = document.getElementById("front");
+  let stack = front.querySelector(".card__stack");
+  if (stack) { stack.querySelectorAll("div").forEach((d) => d._url && URL.revokeObjectURL(d._url)); stack.remove(); }
+  card.classList.remove("plx-stack");
+  if (!layers || !layers.length) return;
+  stack = document.createElement("div");
+  stack.className = "card__stack";
+  for (const L of layers) {
+    const d = document.createElement("div");
+    d._url = URL.createObjectURL(L.blob);
+    d.style.backgroundImage = `url("${d._url}")`;
+    const k = (L.depth / 100) * amount;
+    d.style.setProperty("--d", k.toFixed(3));
+    d.style.setProperty("--s", (1 + Math.abs(k) * 0.085).toFixed(4));
+    stack.appendChild(d);
+  }
+  document.getElementById("cardImg").after(stack);
+  card.classList.add("plx-stack");
+  const box = document.getElementById("plxStackBox");
+  if (box) { box.closest("label").hidden = false; box.checked = true; }
+}
+const plxStackBox = document.getElementById("plxStackBox");
+if (plxStackBox) plxStackBox.addEventListener("input", () => card.classList.toggle("plx-stack", plxStackBox.checked && !!document.querySelector(".card__stack")));
+/* une nouvelle carte uploadée à la main remplace les plans */
+document.querySelectorAll('.slot[data-slot="card"] input[type=file]').forEach((i) => i.addEventListener("change", () => { setParallaxStack(null); const b = document.getElementById("plxStackBox"); if (b) b.closest("label").hidden = true; }));
 
 /* réduit une image importée (les grosses dataURL cassent les variables CSS et alourdissent le projet) */
 function shrinkImage(file, max) {

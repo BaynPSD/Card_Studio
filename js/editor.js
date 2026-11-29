@@ -253,7 +253,8 @@ function renderLayer(l, idp, defs) {
   const tr = l.rot ? ` transform="rotate(${r2(l.rot)} ${r2(cx)} ${r2(cy)})"` : "";
   const op = l.opacity !== 1 ? ` opacity="${l.opacity}"` : "";
   const pe = l.locked ? ` pointer-events="none"` : "";
-  return `<g data-id="${l.id}"${tr}${op}${pe}>${body}</g>`;
+  const g = `<g data-id="${l.id}"${tr}${op}${pe}>${body}</g>`;
+  return l.depth ? `<g class="plx" data-d="${l.depth}">${g}</g>` : g;
 }
 
 function renderSVG(p, idp) {
@@ -1012,6 +1013,7 @@ function renderInspector() {
   }
   g.appendChild(al);
   fRange(g, "Opacité", () => l.opacity, (v) => (l.opacity = v), 0, 1, 0.01, (v) => Math.round(v * 100) + "%");
+  fRange(g, "🧿 Profondeur parallaxe (← arrière · avant →)", () => l.depth || 0, (v) => (l.depth = v), -100, 100, 1, (v) => (v === 0 ? "fixe" : v > 0 ? "avant +" + v : "arrière " + v));
   g.appendChild(actionsRow());
 }
 function actionsRow() {
@@ -1087,6 +1089,17 @@ function renderImageLab() {
   sp.querySelector("#logoUp").onclick = () => pickFile("image/*", async (f) => { project.logo = await fileToDataURL(f, 800); render(); commit(); toast("Logo remplacé partout (en-tête + jetons d'attaque)"); });
   const lr = sp.querySelector("#logoReset");
   if (lr) lr.onclick = () => { project.logo = null; render(); commit(); };
+
+  const px = box("🧿 PARALLAXE", depthGroups().filter((g) => g.depth).length + " PLANS");
+  fToggle(px, "Aperçu parallaxe (bouge la souris sur la carte)", () => plxPreview, (v) => setPlxPreview(v));
+  const imp = h(`<button class="bigbtn">↑ Importer des calques parallaxe…</button>`);
+  imp.onclick = importParallaxLayers;
+  px.appendChild(imp);
+  const spread = h(`<button class="bigbtn" style="background:#2a2c45;color:var(--text)">⇅ Répartir les profondeurs (ordre des calques)</button>`);
+  spread.onclick = () => { spreadDepths(); render(); commit(); toast("Profondeurs réparties : bas de pile = arrière, haut = avant"); };
+  px.appendChild(spread);
+  fRange(px, "Intensité", () => project.plxAmount ?? 1, (v) => (project.plxAmount = v), 0, 2.5, 0.05, (v) => Math.round(v * 100) + "%");
+  px.appendChild(h(`<p class="hint">Chaque calque a sa « Profondeur » (clique-le). 0 = fixe (textes, cadre). ✨ Voir en holo garde les plans séparés.</p>`));
 
   const f = box("◐ FINITION");
   if (art) {
@@ -1450,13 +1463,13 @@ async function toDataURL(url) {
   dataCache.set(url, d);
   return d;
 }
-function usedFonts() {
+function usedFonts(p = project) {
   const m = new Map();
   const add = (font, weight, italic, str) => {
     const k = font + "|" + weight + "|" + (italic ? 1 : 0);
     m.set(k, (m.get(k) || "") + str);
   };
-  for (const l of project.layers) {
+  for (const l of p.layers) {
     if (l.hidden) continue;
     if (l.type === "text") add(l.font, l.weight || 400, l.italic, l.text);
     if (l.type === "hp") add(l.font, 800, true, (l.label || "") + (l.value || ""));
@@ -1466,9 +1479,9 @@ function usedFonts() {
   }
   return m;
 }
-async function fontFaceCSS() {
+async function fontFaceCSS(p = project) {
   let css = "";
-  for (const [k, chars] of usedFonts()) {
+  for (const [k, chars] of usedFonts(p)) {
     const [font, weight, it] = k.split("|");
     const fam = font.replace(/ /g, "+");
     const text = encodeURIComponent([...new Set(chars + " ")].join(""));
@@ -1488,19 +1501,19 @@ async function fontFaceCSS() {
   }
   return css;
 }
-async function buildExportSVG() {
-  for (const l of project.layers) autoSize(l);
-  let inner = renderSVG(project, "x");
+async function buildExportSVG(p = project) {
+  for (const l of p.layers) autoSize(l);
+  let inner = renderSVG(p, "x");
   const urls = [...new Set([...inner.matchAll(/href="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, "&")))].filter((u) => !u.startsWith("data:"));
   for (const u of urls) {
     const d = await toDataURL(new URL(u, location.href).href);
     inner = inner.split(`href="${esc(u)}"`).join(`href="${d}"`);
   }
-  const css = await fontFaceCSS();
+  const css = await fontFaceCSS(p);
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${CARD_W} ${CARD_H}" width="${CARD_W}" height="${CARD_H}"><style>${css}</style>${inner}</svg>`;
 }
-async function renderPNG(scale, type = "image/png", q) {
-  const svg = await buildExportSVG();
+async function renderPNG(scale, type = "image/png", q, p = project) {
+  const svg = await buildExportSVG(p);
   const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
   const im = new Image();
   im.src = url;
@@ -1530,16 +1543,52 @@ $("#expSvg").onclick = async () => {
   try { download(new Blob([await buildExportSVG()], { type: "image/svg+xml" }), fileBase() + ".svg"); $("#expMsg").textContent = "✓ SVG téléchargé"; } catch (e) { exportErr(e); }
 };
 $("#expProj").onclick = saveProject;
+/* couches consécutives de même profondeur = 1 image transparente (l'ordre d'empilement est respecté) */
+function depthGroups() {
+  const groups = [];
+  for (const l of project.layers) {
+    if (l.hidden) continue;
+    const d = l.depth || 0;
+    const last = groups[groups.length - 1];
+    if (last && last.depth === d) last.layers.push(l);
+    else groups.push({ depth: d, layers: [l] });
+  }
+  return groups;
+}
+function idbPut(key, val) {
+  return new Promise((res, rej) => {
+    const rq = indexedDB.open("cardstudio", 1);
+    rq.onupgradeneeded = () => rq.result.createObjectStore("kv");
+    rq.onerror = () => rej(rq.error);
+    rq.onsuccess = () => {
+      const tx = rq.result.transaction("kv", "readwrite");
+      tx.objectStore("kv").put(val, key);
+      tx.oncomplete = () => res();
+      tx.onerror = () => rej(tx.error);
+    };
+  });
+}
 async function sendToHolo() {
-  toast("Préparation de l'aperçu holo…");
+  toast("Préparation de l'aperçu holo…", 6000);
   try {
-    const { canvas } = await renderPNG(2);
-    localStorage.setItem("cardstudio.holo", canvas.toDataURL("image/webp", 0.92));
+    const { blob } = await renderPNG(2, "image/webp", 0.92);
+    const pack = { flat: blob, amount: project.plxAmount ?? 1, layers: [] };
+    const groups = depthGroups();
+    if (groups.some((g) => g.depth)) {
+      for (const g of groups) {
+        const sub = Object.assign({}, project, { layers: g.layers, finish: { grain: 0 } });
+        const r = await renderPNG(1.5, "image/webp", 0.9, sub);
+        pack.layers.push({ blob: r.blob, depth: g.depth });
+      }
+    }
+    await idbPut("holo", pack);
+    try { localStorage.removeItem("cardstudio.holo"); } catch (e) {}
     location.href = "holo.html#from-editor";
   } catch (e) { exportErr(e); toast("⚠ Aperçu holo impossible ici (ouvre le site en ligne)"); }
 }
 $("#expHolo").onclick = sendToHolo;
 $("#holoBtn").onclick = sendToHolo;
+$("#plxBtn").onclick = () => { setPlxPreview(!plxPreview); renderInspector(); };
 
 /* ================= clavier ================= */
 document.addEventListener("keydown", (e) => {
@@ -1634,6 +1683,83 @@ function _oldMigrate(p) {
     p.layers = p.layers.filter((l) => l !== ico);
   }
   return p;
+}
+
+/* ================= 🧿 parallaxe ================= */
+const PLX_MAX = 28; /* déplacement max (px carte) à profondeur 100 × intensité 100 % */
+let plxPreview = false;
+function plxApply(nx, ny) {
+  const k = (project.plxAmount ?? 1) * PLX_MAX;
+  svgEl.querySelectorAll("g.plx").forEach((g) => {
+    const d = (+g.dataset.d || 0) / 100;
+    const sc = 1 + (2 * k * Math.abs(d)) / CARD_W + 0.004 * Math.abs(d);
+    const tx = nx * d * k, ty = ny * d * k;
+    g.setAttribute("transform", `translate(${r2(tx + (CARD_W / 2) * (1 - sc))} ${r2(ty + (CARD_H / 2) * (1 - sc))}) scale(${sc.toFixed(4)})`);
+  });
+  wrap.style.transform = nx || ny ? `perspective(1400px) rotateY(${(nx * 7).toFixed(2)}deg) rotateX(${(-ny * 7).toFixed(2)}deg)` : "";
+}
+function setPlxPreview(on) {
+  plxPreview = on;
+  document.body.classList.toggle("plx-on", on);
+  $("#plxBtn")?.classList.toggle("on", on);
+  if (!on) plxApply(0, 0);
+  if (on && !project.layers.some((l) => l.depth)) toast("Aucune profondeur réglée : « Répartir les profondeurs » ou règle-la sur chaque calque");
+}
+stage.addEventListener("pointermove", (e) => {
+  if (!plxPreview || e.buttons) return;
+  const r = svgEl.getBoundingClientRect();
+  plxApply(clamp(((e.clientX - r.left) / r.width) * 2 - 1, -1.3, 1.3), clamp(((e.clientY - r.top) / r.height) * 2 - 1, -1.3, 1.3));
+});
+stage.addEventListener("pointerleave", () => plxPreview && plxApply(0, 0));
+/* le rendu remet les plans à zéro : réappliqué au prochain mouvement */
+const _renderCanvasPlx = renderCanvas;
+renderCanvas = function () { _renderCanvasPlx(); if (!plxPreview) wrap.style.transform = ""; };
+
+function plxEligible(l) { return !l.hidden && !l.locked && !["frame", "logo", "bg", "fade"].includes(l.role) && (l.type === "image" || l.type === "svg" || l.type === "rect" || l.type === "ellipse"); }
+function spreadDepths() {
+  const ls = project.layers.filter(plxEligible);
+  const n = ls.length;
+  ls.forEach((l, i) => (l.depth = n === 1 ? 0 : Math.round(-80 + (160 * i) / (n - 1))));
+}
+function importParallaxLayers() {
+  const i = document.createElement("input");
+  i.type = "file";
+  i.accept = "image/*";
+  i.multiple = true;
+  i.onchange = async () => {
+    let files = [...i.files];
+    if (!files.length) return;
+    const num = (f) => { const m = f.name.match(/(?:^|[^a-z])l\s*-?\s*(\d+)/i) || f.name.match(/(\d+)/); return m ? +m[1] : null; };
+    const natural = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true });
+    files.sort(natural);
+    /* noms « L1…L12 » (L1 = avant, comme ta planche) → on empile de l'arrière (grand numéro) vers l'avant */
+    if (files.every((f) => /(^|[^a-z])l\s*-?\s*\d+/i.test(f.name))) files.sort((a, b) => num(b) - num(a));
+    toast("Import de " + files.length + " calques…", 4000);
+    const art = roleLayer("art");
+    let at = art ? project.layers.indexOf(art) + 1 : project.layers.findIndex((l) => l.role === "fade" || l.role === "frame");
+    if (at < 0) at = project.layers.length;
+    const added = [];
+    for (const f of files) {
+      const src = await fileToDataURL(f, 1500);
+      const im = new Image();
+      await new Promise((r) => { im.onload = r; im.onerror = r; im.src = src; });
+      const ar = im.width / (im.height || 1);
+      let L;
+      if (Math.abs(ar - CARD_W / CARD_H) < 0.08) L = { x: 0, y: 0, w: CARD_W, h: CARD_H, fit: "cover" };
+      else { const w = CARD_W * 0.8, hh = w / ar; L = { x: (CARD_W - w) / 2, y: Math.min(CARD_H - hh - 140, CARD_H * 0.62 - hh / 2), w, h: hh, fit: "contain" }; }
+      const layer = withDefaults(Object.assign({ type: "image", name: "🧿 " + f.name.replace(/\.[^.]+$/, "").slice(0, 22), src, fx: { gray: 0, contrast: 1, bright: 1, sat: 1 } }, L));
+      project.layers.splice(at + added.length, 0, layer);
+      added.push(layer);
+    }
+    if (art) art.hidden = true;
+    spreadDepths();
+    sel = [];
+    render();
+    commit();
+    setPlxPreview(true);
+    toast("✓ " + added.length + " calques importés et répartis en profondeur — bouge la souris sur la carte");
+  };
+  i.click();
 }
 
 /* ================= démarrage ================= */

@@ -7633,3 +7633,24 @@ Shine & Glare Effects
   object-fit: cover;
   pointer-events: none;
 }
+
+/* ---------- 🧿 parallaxe multicouche : plans transparents du Card maker ----------
+   --d = profondeur (-1 arrière … +1 avant) × intensité ; --s = sur-échelle pour ne jamais voir les bords */
+.card .card__stack { display: none; }
+.card.plx-stack .card__stack {
+  display: block;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: var(--card-radius);
+  pointer-events: none;
+}
+.card.plx-stack .card__stack > div {
+  position: absolute;
+  inset: 0;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  transform: translate(calc(var(--par-x, 0) * var(--d, 0) * 3.75%), calc(var(--par-y, 0) * var(--d, 0) * 2.7%)) scale(var(--s, 1));
+  will-change: transform;
+}
+.card.plx-stack .card__front > img { visibility: hidden; }
