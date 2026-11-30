@@ -33,6 +33,7 @@ const GLYPHS = {
   coin: { label: "🪙", svg: '<circle cx="50" cy="50" r="27" fill="none" stroke="currentColor" stroke-width="7"/><text x="50" y="62" text-anchor="middle" font-size="34" font-weight="900" font-family="Poppins,Arial" fill="currentColor">$</text>' },
   eye: { label: "👁", svg: '<path d="M18 50C30 30 70 30 82 50C70 70 30 70 18 50Z" fill="none" stroke="currentColor" stroke-width="7"/><circle cx="50" cy="50" r="9" fill="currentColor"/>' },
   arrow: { label: "↗", svg: '<path d="M30 70L68 32M42 30H70V58" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>' },
+  shield: { label: "🛡", svg: '<path d="M50 20L74 29V49C74 64 64 75 50 81C36 75 26 64 26 49V29Z" fill="none" stroke="currentColor" stroke-width="7" stroke-linejoin="round"/>' },
   chart: { label: "📈", svg: '<polyline points="22,72 40,52 54,60 78,30" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>' },
 };
 
