@@ -474,7 +474,10 @@ function select(ids, additive = false) {
     for (const id of ids) sel = sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id];
   } else sel = ids;
   drawOverlay();
-  renderLayersPanel();
+  /* simple changement de sélection : on met à jour la liste sur place (la redessiner casserait le double-clic) */
+  const lis = $$("#layerList li[data-id]");
+  if (lis.length === project.layers.length) lis.forEach((li) => li.classList.toggle("on", sel.includes(li.dataset.id)));
+  else renderLayersPanel();
   renderInspector();
 }
 
@@ -735,24 +738,15 @@ function renderLayersPanel() {
     li.dataset.id = l.id;
     li.className = (sel.includes(l.id) ? "on " : "") + (l.hidden ? "hidden-l" : "");
     li.innerHTML = `<span class="ico">${TYPE_ICON[l.type] || "•"}</span><span class="nm">${esc(l.name || TYPE_LABEL[l.type])}</span>` +
+      `<button class="lb ren" title="Renommer" aria-label="Renommer">✏</button>` +
       `<button class="lb eye" title="Afficher / masquer" aria-label="Afficher ou masquer">${l.hidden ? "◌" : "👁"}</button>` +
       `<button class="lb lock ${l.locked ? "act" : ""}" title="${l.locked ? "Déverrouiller" : "Verrouiller"}" aria-label="Verrouiller">${l.locked ? "🔒" : "🔓"}</button>`;
     li.addEventListener("click", (e) => {
+      if (e.target.closest(".ren")) { renameLayer(l.id); return; }
       if (e.target.closest(".eye")) { l.hidden = !l.hidden; renderCanvas(); renderLayersPanel(); commit(); return; }
       if (e.target.closest(".lock")) { l.locked = !l.locked; renderCanvas(); renderLayersPanel(); renderInspector(); commit(); return; }
       if (e.target.tagName === "INPUT") return;
       select([l.id], e.shiftKey);
-    });
-    li.addEventListener("dblclick", (e) => {
-      if (e.target.closest(".lb")) return;
-      const nm = li.querySelector(".nm");
-      nm.innerHTML = `<input value="${esc(l.name || "")}" />`;
-      const inp = nm.querySelector("input");
-      inp.focus();
-      inp.select();
-      const done = () => { l.name = inp.value.trim() || l.name; renderLayersPanel(); commit(); };
-      inp.addEventListener("keydown", (ev) => { ev.stopPropagation(); if (ev.key === "Enter") inp.blur(); if (ev.key === "Escape") { inp.value = l.name; inp.blur(); } });
-      inp.addEventListener("blur", done);
     });
     li.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/plain", l.id); e.dataTransfer.effectAllowed = "move"; });
     li.addEventListener("dragover", (e) => {
@@ -779,6 +773,38 @@ function renderLayersPanel() {
     ul.appendChild(li);
   });
 }
+
+/* renommer : bouton ✏, double-clic sur la ligne (délégué : la liste est redessinée au 1er clic), F2, ou champ de l'inspecteur */
+function renameLayer(id) {
+  const li = $(`#layerList li[data-id="${id}"]`);
+  const l = byId(id);
+  if (!li || !l) return;
+  const nm = li.querySelector(".nm");
+  if (nm.querySelector("input")) return;
+  li.draggable = false;
+  nm.innerHTML = `<input value="${esc(l.name || "")}" aria-label="Nom du calque" />`;
+  const inp = nm.querySelector("input");
+  inp.focus();
+  inp.select();
+  let done = false;
+  const finish = (save) => {
+    if (done) return;
+    done = true;
+    if (save) l.name = inp.value.trim() || l.name;
+    renderLayersPanel();
+    renderInspector();
+    if (save) commit();
+  };
+  inp.addEventListener("keydown", (ev) => { ev.stopPropagation(); if (ev.key === "Enter") finish(true); if (ev.key === "Escape") finish(false); });
+  inp.addEventListener("blur", () => finish(true));
+  inp.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+  inp.addEventListener("click", (ev) => ev.stopPropagation());
+}
+$("#layerList").addEventListener("dblclick", (e) => {
+  const li = e.target.closest("li[data-id]");
+  if (!li || e.target.closest(".lb") || e.target.tagName === "INPUT") return;
+  renameLayer(li.dataset.id);
+});
 
 /* ================= inspecteur ================= */
 const ins = $("#inspector");
@@ -1034,6 +1060,9 @@ function renderInspector() {
     }
   }
   /* géométrie + actions communes */
+  const nmBox = box("✏ NOM DU CALQUE");
+  fText(nmBox, "", () => l.name, (v) => (l.name = v));
+  nmBox.querySelector("input").addEventListener("input", () => renderLayersPanel());
   const g = box("⌗ POSITION", "PX");
   const r1 = row(g);
   fNum(r1, "X", () => l.x, (v) => (l.x = v));
@@ -1667,6 +1696,7 @@ document.addEventListener("keydown", (e) => {
   if (mod && k === "]") { e.preventDefault(); arrange(1); return; }
   if (mod && k === "[") { e.preventDefault(); arrange(-1); return; }
   if (k === "Delete" || k === "Backspace") { e.preventDefault(); removeSel(); return; }
+  if (k === "F2" && sel.length === 1) { e.preventDefault(); $('.tabs button[data-tab="layers"]').click(); renameLayer(sel[0]); return; }
   if (k === "Escape") { select([]); modal.hidden = true; return; }
   if (k === "Enter" && sel.length === 1) { const l = selLayers()[0]; if (["text", "attack", "hp", "badge"].includes(l.type) && !l.locked) { e.preventDefault(); startInlineEdit(l, l.type === "hp" ? "value" : "text"); } return; }
   if (k.startsWith("Arrow") && sel.length) {

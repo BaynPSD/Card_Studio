@@ -288,3 +288,6 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .canvas-wrap { transition: transform 0.12s ease-out; }
 .ghost-btn.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 body.plx-on .overlay .selbox, body.plx-on .overlay .minibar, body.plx-on .overlay .hoverbox { opacity: 0; }
+
+.layer-list .lb.ren { opacity: 0; }
+.layer-list li:hover .lb.ren, .layer-list li.on .lb.ren { opacity: 0.8; }
