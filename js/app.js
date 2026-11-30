@@ -2162,7 +2162,7 @@ function setCmShape(on) {
 /* ---------- 🧿 parallaxe multicouche (plans envoyés par le Card maker) ---------- */
 function setParallaxStack(layers, amount = 1) {
   const front = document.getElementById("front");
-  front.querySelectorAll(".card__stack").forEach((st) => { st.querySelectorAll("div").forEach((d) => d._url && URL.revokeObjectURL(d._url)); st.remove(); });
+  front.querySelectorAll(".card__stack").forEach((st) => { st.querySelectorAll("video").forEach((v) => v.pause()); st.querySelectorAll("div").forEach((d) => d._url && URL.revokeObjectURL(d._url)); st.remove(); });
   let stack;
   card.classList.remove("plx-stack");
   holoPlx = layers && layers.length ? { layers, amount } : null;
@@ -2187,8 +2187,30 @@ function setParallaxStack(layers, amount = 1) {
       d.style.setProperty("aspect-ratio", "auto", "important");
       cur = out;
     }
-    d._url = URL.createObjectURL(L.blob);
-    d.style.backgroundImage = `url("${d._url}")`;
+    if (L.video) {
+      /* 🎬 plan vidéo : <video> positionné comme dans le Card maker, animé en boucle */
+      if (L.bleed) { for (const k of ["left", "top", "right", "bottom"]) d.style.setProperty(k, "0", "important"); for (const k of ["width", "height"]) d.style.setProperty(k, "100%", "important"); }
+      const v = document.createElement("video");
+      d._url = URL.createObjectURL(L.video);
+      v.src = d._url;
+      v.muted = true; v.loop = L.loop !== false; v.autoplay = true; v.playsInline = true;
+      v.setAttribute("muted", ""); v.setAttribute("playsinline", "");
+      v.className = "plx-video";
+      const r = L.rect;
+      const set = (k, val) => v.style.setProperty(k, val, "important");
+      set("position", "absolute"); set("left", r.x * 100 + "%"); set("top", r.y * 100 + "%");
+      set("width", r.w * 100 + "%"); set("height", r.h * 100 + "%"); set("max-width", "none"); set("aspect-ratio", "auto");
+      set("object-fit", L.fit === "contain" ? "contain" : L.fit === "stretch" ? "fill" : "cover");
+      set("object-position", (L.alignX === "xMin" ? "0%" : L.alignX === "xMax" ? "100%" : "50%") + " " + (L.alignY === "YMin" ? "0%" : L.alignY === "YMax" ? "100%" : "50%"));
+      if (L.rot) set("transform", `rotate(${L.rot}deg)`);
+      v.style.opacity = L.opacity ?? 1;
+      v.addEventListener("loadedmetadata", () => { v.playbackRate = L.speed || 1; v.play().catch(() => {}); });
+      d.appendChild(v);
+      d.classList.add("plx-vwrap");
+    } else {
+      d._url = URL.createObjectURL(L.blob);
+      d.style.backgroundImage = `url("${d._url}")`;
+    }
     const k = (L.depth / 100) * amount;
     d.style.setProperty("--d", k.toFixed(3));
     d.style.setProperty("--s", (L.bleed ? 1 : 1 + Math.abs(k) * 0.085).toFixed(4));

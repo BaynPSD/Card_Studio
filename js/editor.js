@@ -7,8 +7,8 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const LS_KEY = "cardstudio.editor.v1";
 const FONTS = ["Poppins", "Montserrat", "Exo 2", "Barlow Condensed", "Anton", "Bebas Neue", "Russo One", "Archivo Black", "Space Grotesk", "JetBrains Mono", "Noto Sans JP"];
-const TYPE_LABEL = { text: "TEXTE", image: "IMAGE", rect: "FORME", ellipse: "FORME", rule: "FILET", svg: "MICROGRAPHIC", attack: "ATTAQUE", badge: "RARETÉ", hp: "HP", token: "ROND" };
-const TYPE_ICON = { text: "T", image: "🖼", rect: "□", ellipse: "○", rule: "—", svg: "✦", attack: "⚔", badge: "◈", hp: "♥", token: "◉" };
+const TYPE_LABEL = { text: "TEXTE", image: "IMAGE", rect: "FORME", ellipse: "FORME", rule: "FILET", svg: "MICROGRAPHIC", attack: "ATTAQUE", badge: "RARETÉ", hp: "HP", token: "ROND", video: "VIDÉO" };
+const TYPE_ICON = { text: "T", image: "🖼", rect: "□", ellipse: "○", rule: "—", svg: "✦", attack: "⚔", badge: "◈", hp: "♥", token: "◉", video: "🎬" };
 const GRID = CARD_W / 24;
 
 const svgEl = $("#cardSvg");
@@ -212,6 +212,12 @@ function renderLayer(l, idp, defs) {
       body = hit + `<text text-anchor="${anchor}" ${textAttrs(l.font, l.size, l.weight, l.italic, l.ls, l.color)}${l.shadow ? ` filter="url(#${idp}-sh)"` : ""} xml:space="preserve">${tsp}</text>`;
       break;
     }
+    case "video": {
+      const par = l.fit === "stretch" ? "none" : `${l.alignX || "xMid"}${l.alignY || "YMid"} ${l.fit === "contain" ? "meet" : "slice"}`;
+      if (idp === "c") body = `<foreignObject x="${x}" y="${y}" width="${w}" height="${h}" pointer-events="none"><div xmlns="http://www.w3.org/1999/xhtml" class="vslot" data-vid="${l.id}"></div></foreignObject>` + hit;
+      else body = l._frame ? `<image href="${l._frame}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="${par}"/>` : `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#0b1630"/><text x="${x + w / 2}" y="${y + h / 2}" text-anchor="middle" font-size="${Math.min(w, h) / 3}" fill="#8b8fa3">🎬</text>`;
+      break;
+    }
     case "token": {
       const d = Math.min(w, h);
       body = hit + hpIconMarkup(l, x + (w - d) / 2, y + (h - d) / 2, d, idp);
@@ -289,7 +295,87 @@ function renderSVG(p, idp) {
 function renderCanvas() {
   for (const l of project.layers) autoSize(l);
   svgEl.innerHTML = renderSVG(project, "c");
+  attachVideos();
   drawOverlay();
+}
+
+/* ================= 🎬 CALQUES VIDÉO =================
+   Le fichier vidéo est rangé en IndexedDB (clé « vid:<id> »), le projet ne garde que `videoId`.
+   Un <video> par calque, persistant : remis dans son emplacement à chaque rendu (la lecture ne s'interrompt pas). */
+const videoEls = new Map(); /* layerId -> <video> */
+const videoURLs = new Map(); /* videoId -> blob URL */
+async function videoURL(id) {
+  if (videoURLs.has(id)) return videoURLs.get(id);
+  const blob = await idbGetE("vid:" + id);
+  if (!blob) return null;
+  const u = URL.createObjectURL(blob);
+  videoURLs.set(id, u);
+  return u;
+}
+async function storeVideo(blob) {
+  const id = "v" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  await idbSet("vid:" + id, blob);
+  return id;
+}
+function videoEl(l) {
+  let v = videoEls.get(l.id);
+  if (!v) {
+    v = document.createElement("video");
+    v.muted = true;
+    v.playsInline = true;
+    v.autoplay = true;
+    v.setAttribute("muted", "");
+    v.setAttribute("playsinline", "");
+    v.className = "vlayer";
+    videoEls.set(l.id, v);
+    v._vid = null;
+  }
+  if (v._vid !== l.videoId) {
+    v._vid = l.videoId;
+    videoURL(l.videoId).then((u) => { if (u && v._vid === l.videoId) { v.src = u; v.play().catch(() => {}); } });
+  }
+  v.loop = l.loop !== false;
+  v.playbackRate = l.speed || 1;
+  const ax = l.alignX === "xMin" ? "0%" : l.alignX === "xMax" ? "100%" : "50%";
+  const ay = l.alignY === "YMin" ? "0%" : l.alignY === "YMax" ? "100%" : "50%";
+  v.style.objectFit = l.fit === "contain" ? "contain" : l.fit === "stretch" ? "fill" : "cover";
+  v.style.objectPosition = ax + " " + ay;
+  if (l.paused && !v.paused) v.pause();
+  if (!l.paused && v.paused && v.src) v.play().catch(() => {});
+  return v;
+}
+function attachVideos() {
+  const live = new Set();
+  svgEl.querySelectorAll(".vslot").forEach((slot) => {
+    const l = byId(slot.dataset.vid);
+    if (!l) return;
+    live.add(l.id);
+    slot.appendChild(videoEl(l));
+  });
+  for (const [id, v] of videoEls) if (!live.has(id) && !(project.layers.some((l) => l.id === id))) { v.pause(); v.removeAttribute("src"); v.load(); videoEls.delete(id); }
+}
+/* image figée de la vidéo (export PNG/SVG, vignettes, image aplatie de la Carte holo) */
+function captureFrames(p) {
+  for (const l of p.layers) {
+    if (l.type !== "video") continue;
+    const v = videoEls.get(l.id);
+    if (!v || !v.videoWidth) continue;
+    const c = document.createElement("canvas");
+    const sc = Math.min(1, 1600 / Math.max(v.videoWidth, v.videoHeight));
+    c.width = Math.round(v.videoWidth * sc);
+    c.height = Math.round(v.videoHeight * sc);
+    try { c.getContext("2d").drawImage(v, 0, 0, c.width, c.height); l._frame = c.toDataURL("image/webp", 0.9); } catch (e) {}
+  }
+}
+function videoMeta(file) {
+  return new Promise((res) => {
+    const v = document.createElement("video");
+    v.muted = true;
+    v.preload = "metadata";
+    v.onloadedmetadata = () => { res({ w: v.videoWidth || 16, h: v.videoHeight || 9, ok: true }); URL.revokeObjectURL(v.src); };
+    v.onerror = () => { res({ w: 16, h: 9, ok: false }); URL.revokeObjectURL(v.src); };
+    v.src = URL.createObjectURL(file);
+  });
 }
 function render() {
   renderCanvas();
@@ -941,7 +1027,7 @@ function renderInspector() {
   if (ls.length === 0) return renderImageLab();
   if (ls.length > 1) return renderMulti(ls);
   const l = ls[0];
-  const titles = { text: "PROPRIÉTÉS TEXTE", attack: "ATTAQUE", hp: "HP", badge: "BADGE DE RARETÉ", image: "IMAGE", rect: "FORME", ellipse: "FORME", rule: "FILET", svg: "MICROGRAPHIC", token: "ROND D'ICÔNE" };
+  const titles = { text: "PROPRIÉTÉS TEXTE", attack: "ATTAQUE", hp: "HP", badge: "BADGE DE RARETÉ", image: "IMAGE", rect: "FORME", ellipse: "FORME", rule: "FILET", svg: "MICROGRAPHIC", token: "ROND D'ICÔNE", video: "VIDÉO" };
   const b = box("✥ " + titles[l.type], l.locked ? "🔒 VERROUILLÉ" : TYPE_LABEL[l.type]);
   if (l.locked) {
     b.appendChild(h(`<p class="hint">Calque verrouillé : déverrouille-le pour le modifier.</p>`));
@@ -1017,6 +1103,25 @@ function renderInspector() {
       fNum(row(b), "Aa", () => l.size, (v) => (l.size = Math.max(6, v)), 0.5);
       fColor(b, "Couleur du texte", () => l.color, (v) => (l.color = v));
       b.appendChild(h(`<p class="hint">Le rond d'icône à côté est un calque séparé : clique dessus pour le changer.</p>`));
+      break;
+    }
+    case "video": {
+      const r = h(`<div class="btnrow"></div>`);
+      const pl = h(`<button class="tbtn" style="flex:1">${l.paused ? "▶ Lire" : "⏸ Pause"}</button>`);
+      pl.onclick = () => { l.paused = !l.paused; renderCanvas(); renderInspector(); commit(); };
+      const rw = h(`<button class="tbtn" style="flex:1">⏮ Début</button>`);
+      rw.onclick = () => { const v = videoEls.get(l.id); if (v) { v.currentTime = 0; if (!l.paused) v.play().catch(() => {}); } };
+      const rp = h(`<button class="tbtn" style="flex:1">↺ Remplacer</button>`);
+      rp.onclick = () => pickFile("video/*", async (f) => { l.videoId = await storeVideo(f); renderCanvas(); commit(); });
+      r.append(pl, rw, rp);
+      b.appendChild(r);
+      fSelect(b, "Remplissage", [["cover", "Remplir (recadré)"], ["contain", "Tout voir"], ["stretch", "Étirer"]], () => l.fit || "cover", (v) => (l.fit = v));
+      const r2b = row(b);
+      fSelect(r2b, "Ancrage X", [["xMin", "Gauche"], ["xMid", "Centre"], ["xMax", "Droite"]], () => l.alignX || "xMid", (v) => (l.alignX = v));
+      fSelect(r2b, "Ancrage Y", [["YMin", "Haut"], ["YMid", "Milieu"], ["YMax", "Bas"]], () => l.alignY || "YMid", (v) => (l.alignY = v));
+      fToggle(b, "Lecture en boucle", () => l.loop !== false, (v) => (l.loop = v));
+      fRange(b, "Vitesse", () => l.speed || 1, (v) => (l.speed = v), 0.25, 3, 0.05, (v) => v.toFixed(2) + "×");
+      b.appendChild(h(`<p class="hint">Vidéo muette, en boucle. Formats conseillés : MP4 (H.264) ou WebM — un WebM avec transparence garde la transparence. L'export PNG fige l'image en cours ; « ✨ Voir en holo » garde la vidéo animée.</p>`));
       break;
     }
     case "token": {
@@ -1105,7 +1210,7 @@ function renderInspector() {
   }
   g.appendChild(al);
   fRange(g, "Opacité", () => l.opacity, (v) => (l.opacity = v), 0, 1, 0.01, (v) => Math.round(v * 100) + "%");
-  if (["image", "svg", "rect", "ellipse"].includes(l.type) && !["frame", "bg"].includes(l.role)) {
+  if (["image", "svg", "rect", "ellipse", "video"].includes(l.type) && !["frame", "bg"].includes(l.role)) {
     fToggle(g, "Déborder de la carte (pop-out)", () => l.bleed, (v) => (l.bleed = v), true);
     const po = h(`<button class="bigbtn" style="background:#2a2c45;color:var(--text)">${l.bleed ? "↩ Remettre dans la carte" : "🪄 Pop-out : devant le cadre + déborde + profondeur +50"}</button>`);
     po.onclick = () => popOut(l, !l.bleed);
@@ -1457,6 +1562,7 @@ $$(".add-grid button").forEach((b) =>
     const k = b.dataset.add;
     if (k === "text") addLayer({ type: "text", name: "Texte", text: "Nouveau texte", font: "Poppins", size: 40, weight: 800, italic: true, color: "#ffffff" });
     if (k === "rect") addLayer({ type: "rect", name: "Forme", w: 220, h: 140, fill: "#b9bdff", radius: 12 });
+    if (k === "video") { const i = document.createElement("input"); i.type = "file"; i.accept = "video/*"; i.multiple = true; i.onchange = () => addFilesAsLayers([...i.files], null, null); i.click(); }
     if (k === "image") { const i = document.createElement("input"); i.type = "file"; i.accept = "image/*"; i.multiple = true; i.onchange = () => addFilesAsLayers([...i.files], null, null); i.click(); }
     if (k === "svg") { pendingSvgTarget = null; $("#svgFile").click(); }
   })
@@ -1544,8 +1650,14 @@ function download(blob, name) {
 }
 const fileBase = () => (project.name || "carte").replace(/[^\w\-]+/g, "_").replace(/_+/g, "_").slice(0, 40) || "carte";
 async function saveProject() {
-  /* images relatives (assets) gardées en chemin ; uploads déjà en dataURL → projet portable */
-  download(new Blob([snapshot()], { type: "application/json" }), fileBase() + ".card.json");
+  /* images relatives (assets) gardées en chemin ; uploads déjà en dataURL ; vidéos embarquées en dataURL → projet portable */
+  const data = JSON.parse(snapshot());
+  for (const l of data.layers) {
+    if (l.type !== "video" || !l.videoId) continue;
+    const blob = await idbGetE("vid:" + l.videoId);
+    if (blob) l.videoData = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); });
+  }
+  download(new Blob([JSON.stringify(data)], { type: "application/json" }), fileBase() + ".card.json");
   toast("Projet enregistré (.card.json)");
 }
 function openProject() { $("#projFile").click(); }
@@ -1555,6 +1667,13 @@ $("#projFile").addEventListener("change", async (e) => {
   try {
     const data = JSON.parse(await f.text());
     if (!data.layers) throw new Error("format");
+    for (const l of data.layers) {
+      if (l.type === "video" && l.videoData) {
+        const blob = await (await fetch(l.videoData)).blob();
+        l.videoId = await storeVideo(blob);
+        delete l.videoData;
+      }
+    }
     const p2 = Object.assign({ finish: { grain: 0 }, uploads: [] }, data);
     p2.name = p2.name || f.name.replace(/\.card\.json$|\.json$/i, "");
     addCard(p2);
@@ -1622,6 +1741,7 @@ const hasBleed = (p) => p.layers.some((l) => l.bleed && !l.hidden);
 async function buildExportSVG(p = project, margin = hasBleed(p)) {
   const mx = margin ? BLEED.x : 0, my = margin ? BLEED.y : 0;
   for (const l of p.layers) autoSize(l);
+  captureFrames(p);
   let inner = renderSVG(p, "x");
   const urls = [...new Set([...inner.matchAll(/href="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, "&")))].filter((u) => !u.startsWith("data:"));
   for (const u of urls) {
@@ -1671,7 +1791,8 @@ function depthGroups() {
     const d = effDepth(l);
     const b = !!l.bleed;
     const last = groups[groups.length - 1];
-    if (last && last.depth === d && last.bleed === b) last.layers.push(l);
+    if (l.type === "video") { groups.push({ depth: d, bleed: b, layers: [l], video: true }); continue; }
+    if (last && !last.video && last.depth === d && last.bleed === b) last.layers.push(l);
     else groups.push({ depth: d, bleed: b, layers: [l] });
   }
   return groups;
@@ -1695,8 +1816,17 @@ async function sendToHolo() {
     const { blob } = await renderPNG(2, "image/webp", 0.92, project, false);
     const pack = { flat: blob, amount: project.plxAmount ?? 1, layers: [] };
     const groups = depthGroups();
-    if (groups.some((g) => g.depth || g.bleed)) {
+    if (groups.some((g) => g.depth || g.bleed || g.video)) {
       for (const g of groups) {
+        if (g.video) {
+          const l = g.layers[0];
+          const blob = await idbGetE("vid:" + l.videoId);
+          if (!blob) continue;
+          pack.layers.push({ video: blob, depth: g.depth, bleed: g.bleed ? { x: BLEED.x / CARD_W, y: BLEED.y / CARD_H } : null,
+            rect: { x: l.x / CARD_W, y: l.y / CARD_H, w: l.w / CARD_W, h: l.h / CARD_H }, rot: l.rot || 0, opacity: l.opacity ?? 1,
+            fit: l.fit || "cover", alignX: l.alignX || "xMid", alignY: l.alignY || "YMid", loop: l.loop !== false, speed: l.speed || 1 });
+          continue;
+        }
         const sub = Object.assign({}, project, { layers: g.layers, finish: { grain: 0 } });
         const r = await renderPNG(1.5, "image/webp", 0.9, sub, g.bleed);
         pack.layers.push({ blob: r.blob, depth: g.depth, bleed: g.bleed ? { x: BLEED.x / CARD_W, y: BLEED.y / CARD_H } : null });
@@ -1772,9 +1902,23 @@ window.addEventListener("resize", () => zoomFit());
    Inséré sous le cadre (dans la carte), centré sur le point de dépôt ; format carte → plein cadre.
    Shift en lâchant = remplacer l'illustration. Glisser sur la liste Calques = inséré à cet endroit.
    ========================================================================================== */
-const imgFiles = (dt) => [...((dt && dt.files) || [])].filter((f) => f.type.startsWith("image/"));
+const imgFiles = (dt) => [...((dt && dt.files) || [])].filter((f) => f.type.startsWith("image/") || f.type.startsWith("video/") || /\.(mp4|webm|mov|m4v|ogv)$/i.test(f.name));
 const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
 async function layerFromFile(f, at, dropPt) {
+  if (f.type.startsWith("video/") || /\.(mp4|webm|mov|m4v|ogv)$/i.test(f.name)) {
+    const meta = await videoMeta(f);
+    if (!meta.ok) toast("⚠ Ce navigateur ne lit pas ce format vidéo — préfère du MP4 (H.264) ou du WebM", 5000);
+    const videoId = await storeVideo(f);
+    const ar = meta.w / meta.h;
+    let L;
+    if (Math.abs(ar - CARD_W / CARD_H) < 0.08) L = { x: 0, y: 0, w: CARD_W, h: CARD_H, fit: "cover" };
+    else {
+      const w = ar >= 1 ? CARD_W * 0.8 : CARD_H * 0.55 * ar, hh = w / ar;
+      const cx = dropPt ? dropPt.x : CARD_W / 2, cy = dropPt ? dropPt.y : CARD_H / 2;
+      L = { x: r2(cx - w / 2), y: r2(cy - hh / 2), w: r2(w), h: r2(hh), fit: "cover" };
+    }
+    return withDefaults(Object.assign({ type: "video", name: "🎬 " + f.name.replace(/\.[^.]+$/, "").slice(0, 22), videoId, loop: true, speed: 1, paused: false }, L));
+  }
   if (f.type === "image/svg+xml") {
     const doc = new DOMParser().parseFromString(await f.text(), "image/svg+xml");
     const root = doc.querySelector("svg");
@@ -1825,7 +1969,7 @@ async function addFilesAsLayers(files, at, dropPt) {
 let dragDepth = 0;
 const dropHint = document.createElement("div");
 dropHint.className = "drop-hint";
-dropHint.innerHTML = "<b>⬇ Lâche pour ajouter en calque</b><small>Shift = remplacer l'illustration</small>";
+dropHint.innerHTML = "<b>⬇ Lâche pour ajouter en calque</b><small>Images, SVG ou vidéos (MP4 / WebM) · Shift = remplacer l'illustration</small>";
 stage.appendChild(dropHint);
 stage.addEventListener("dragenter", (e) => { if (!hasFiles(e)) return; dragDepth++; stage.classList.add("dropping"); });
 stage.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; stage.classList.remove("dropping"); } });
@@ -1932,7 +2076,7 @@ stage.addEventListener("pointerleave", () => plxPreview && plxApply(0, 0));
 const _renderCanvasPlx = renderCanvas;
 renderCanvas = function () { _renderCanvasPlx(); if (!plxPreview) wrap.style.transform = ""; };
 
-function plxEligible(l) { return !l.hidden && !l.locked && !l.plxLock && !["frame", "logo", "bg", "fade"].includes(l.role) && (l.type === "image" || l.type === "svg" || l.type === "rect" || l.type === "ellipse"); }
+function plxEligible(l) { return !l.hidden && !l.locked && !l.plxLock && !["frame", "logo", "bg", "fade"].includes(l.role) && (l.type === "image" || l.type === "svg" || l.type === "rect" || l.type === "ellipse" || l.type === "video"); }
 /* 3 plans : sous le cadre = de -80 (fond) jusqu'à 0 (le plus en avant reste FIXE avec le cadre) ;
    au-dessus du cadre = positif (+30 … +80, effet « sort de la carte ») */
 function spreadDepths() {
