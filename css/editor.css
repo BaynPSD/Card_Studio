@@ -306,3 +306,17 @@ body.plx-on .overlay .selbox, body.plx-on .overlay .minibar, body.plx-on .overla
 .layer-list .lb.pin { opacity: 0.22; filter: grayscale(1); }
 .layer-list li:hover .lb.pin { opacity: 0.6; }
 .layer-list .lb.pin.act { opacity: 1; filter: none; }
+
+/* 🗂 onglets de cartes */
+.center-top { align-items: center; flex-wrap: nowrap; min-width: 0; }
+.card-tabs { display: flex; gap: 4px; align-items: center; min-width: 0; overflow-x: auto; scrollbar-width: thin; padding: 2px; }
+.ctab { display: flex; align-items: center; gap: 4px; max-width: 150px; flex: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px 4px 5px 10px; font-size: 12px; color: var(--muted); cursor: pointer; user-select: none; }
+.ctab:hover { color: var(--text); border-color: var(--line2); }
+.ctab.on { background: #262a4a; border-color: var(--sel); color: var(--text); }
+.ctab .ct-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctab .ct-n input { width: 100px; background: var(--bg); border: 1px solid var(--line2); border-radius: 4px; padding: 0 4px; }
+.ctab .ct-x { background: none; border: 0; color: var(--muted); font-size: 14px; line-height: 1; padding: 0 3px; border-radius: 4px; opacity: 0; }
+.ctab:hover .ct-x, .ctab.on .ct-x { opacity: 1; }
+.ctab .ct-x:hover { background: #3a2030; color: #ff8aa0; }
+.ctab-add { flex: none; width: 28px; height: 28px; background: var(--panel); border: 1px dashed var(--line2); border-radius: 8px; color: var(--muted); font-size: 15px; }
+.ctab-add:hover { color: var(--text); border-color: var(--accent); }

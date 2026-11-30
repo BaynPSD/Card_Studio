@@ -274,3 +274,8 @@ L'ancien Studio (onglet de `index.html`) reste intact ; `index.html` a un lien v
 - Reflet au sol : `-webkit-box-reflect` (Chrome / Edge / Safari ; pas Firefox) avec fondu vers le bas + ombre de contact. Halo néon remplacé par une ombre sobre en décor clair. Décocher = ancien fond sombre.
 - Reflet : masque SVG = forme arrondie de la carte × fondu (plus de coins carrés), décalé de 4,2 % ; carte surélevée (haut à 8,6 %), ombre de contact plus diffuse.
 - 📌 Épingle par calque (`plxLock`, bouton dans la liste Calques + bascule dans l'inspecteur) : le calque reste fixe (`effDepth()` = 0 pour l'aperçu, les groupes holo et l'avertissement), « Répartir » l'ignore, sa `depth` est conservée pour quand on le libère.
+
+## 🗂 Plusieurs cartes (onglets à droite de « Voir en holo »)
+- `cards[] = { id, snap (JSON du projet), hist, hIndex }`, `activeCard` ; `project` = la carte active. `switchCard()` fige la carte courante (snapshot + historique) puis charge l'autre → chaque carte garde ses calques, sa parallaxe et son propre Ctrl+Z.
+- Onglets : clic = changer, double-clic = renommer (= nom du projet), × ou clic molette = fermer (confirmation, au moins 1 carte), glisser = réordonner, « + » = nouvelle carte (modèle Outcome UR), « ⧉ » = dupliquer la carte active. Alt+← / Alt+→ = carte précédente / suivante. 📂 Ouvrir un `.card.json` = nouvel onglet. Appliquer un modèle garde l'onglet (et son nom s'il y a plusieurs cartes).
+- Sauvegarde : IndexedDB `workspace = { active, cards: [snap…] }` (+ `editor` = carte active, compat). Ancienne sauvegarde mono-carte reprise automatiquement comme 1er onglet.

@@ -292,6 +292,7 @@ function render() {
   renderInspector();
   $("#metaName").textContent = (project.name || "CARTE").toUpperCase();
   $("#docName").value = project.name || "";
+  if (cards.length) renderCardTabs();
 }
 
 /* ================= historique + sauvegarde ================= */
@@ -341,6 +342,8 @@ async function saveNow() {
   if (!project) return;
   const snap = snapshot();
   try {
+    syncActiveCard();
+    await idbSet("workspace", { active: activeCard, cards: cards.map((c) => c.snap) });
     await idbSet("editor", snap);
     saveDirty = false;
     $("#saveState").textContent = "✓ Enregistré sur cet appareil";
@@ -1454,7 +1457,10 @@ function renderStyles() {
     p.layers.forEach(autoSize);
     const b = h(`<button class="tpl"><div class="thumb"><svg viewBox="0 0 ${CARD_W} ${CARD_H}">${renderSVG(p, "t" + i)}</svg><span class="num">${t.num}</span></div><b>${esc(t.name)}</b><small>${esc(t.sub)}</small></button>`);
     b.onclick = () => {
+      const keepName = project.name, keepId = project.cardId;
       project = projectFromTemplate(t);
+      project.cardId = keepId;
+      if (cards.length > 1 && keepName) project.name = keepName;
       sel = [];
       render();
       commit();
@@ -1534,13 +1540,10 @@ $("#projFile").addEventListener("change", async (e) => {
   try {
     const data = JSON.parse(await f.text());
     if (!data.layers) throw new Error("format");
-    project = Object.assign({ finish: { grain: 0 }, uploads: [] }, data);
-    project.layers = project.layers.map(withDefaults);
-    migrate(project);
-    sel = [];
-    render();
-    commit();
-    toast("Projet ouvert");
+    const p2 = Object.assign({ finish: { grain: 0 }, uploads: [] }, data);
+    p2.name = p2.name || f.name.replace(/\.card\.json$|\.json$/i, "");
+    addCard(p2);
+    toast("Projet ouvert dans un nouvel onglet");
   } catch (err) {
     toast("⚠ Ce fichier n'est pas un projet de l'éditeur (.card.json)");
   }
@@ -1549,7 +1552,7 @@ $("#projFile").addEventListener("change", async (e) => {
 $("#saveProjBtn").onclick = saveProject;
 $("#openBtn").onclick = openProject;
 $("#openBtn2").onclick = openProject;
-$("#docName").addEventListener("input", (e) => { project.name = e.target.value; $("#metaName").textContent = project.name.toUpperCase(); commitSoon(); });
+$("#docName").addEventListener("input", (e) => { project.name = e.target.value; $("#metaName").textContent = project.name.toUpperCase(); const n = $("#cardTabs .ctab.on .ct-n"); if (n) n.textContent = project.name || "Carte"; commitSoon(); });
 
 /* ================= export ================= */
 const dataCache = new Map();
@@ -1719,6 +1722,7 @@ document.addEventListener("keydown", (e) => {
   if (mod && k === "]") { e.preventDefault(); arrange(1); return; }
   if (mod && k === "[") { e.preventDefault(); arrange(-1); return; }
   if (k === "Delete" || k === "Backspace") { e.preventDefault(); removeSel(); return; }
+  if (e.altKey && (k === "ArrowRight" || k === "ArrowLeft") && cards.length > 1) { e.preventDefault(); switchCard((activeCard + (k === "ArrowRight" ? 1 : cards.length - 1)) % cards.length); return; }
   if (k === "F2" && sel.length === 1) { e.preventDefault(); $('.tabs button[data-tab="layers"]').click(); renameLayer(sel[0]); return; }
   if (k === "Escape") { select([]); modal.hidden = true; return; }
   if (k === "Enter" && sel.length === 1) { const l = selLayers()[0]; if (["text", "attack", "hp", "badge"].includes(l.type) && !l.locked) { e.preventDefault(); startInlineEdit(l, l.type === "hp" ? "value" : "text"); } return; }
@@ -1990,23 +1994,136 @@ function popOut(l, on = true) {
   toast(on ? "🪄 Pop-out : devant le cadre, déborde de la carte, profondeur +" + l.depth : "Remis dans la carte (sous le cadre)");
 }
 
+/* ================= 🗂 PLUSIEURS CARTES (onglets) =================
+   cards[i] = { id, snap (JSON du projet), hist, hIndex } ; `project` = la carte active, éditée en direct. */
+let cards = [];
+let activeCard = 0;
+function newCardId() { return "c" + Math.random().toString(36).slice(2, 8); }
+function syncActiveCard() {
+  if (!cards[activeCard] || !project) return;
+  cards[activeCard].snap = snapshot();
+  cards[activeCard].hist = hist;
+  cards[activeCard].hIndex = hIndex;
+}
+function loadCard(i) {
+  const c = cards[i];
+  const data = JSON.parse(c.snap);
+  project = Object.assign({ finish: { grain: 0 }, uploads: [] }, data);
+  project.layers = project.layers.map(withDefaults);
+  migrate(project);
+  project.cardId = c.id;
+  activeCard = i;
+  sel = [];
+  if (c.hist && c.hist.length) { hist = c.hist; hIndex = c.hIndex; }
+  else { hist = []; hIndex = -1; }
+  if (plxPreview) plxApply(0, 0);
+  render();
+  if (!c.hist || !c.hist.length) commit();
+  renderCardTabs();
+}
+function switchCard(i) {
+  if (i === activeCard || !cards[i]) return;
+  if (editing) endInlineEdit();
+  if (commitTimer) { clearTimeout(commitTimer); commit(); }
+  syncActiveCard();
+  loadCard(i);
+  scheduleSave();
+}
+function addCard(p, at = cards.length) {
+  syncActiveCard();
+  const id = newCardId();
+  p.cardId = id;
+  cards.splice(at, 0, { id, snap: JSON.stringify(p, (k, v) => (k.startsWith("_") ? undefined : v)), hist: null, hIndex: -1 });
+  loadCard(at);
+  scheduleSave();
+}
+function newCard() {
+  const p = projectFromTemplate(TEMPLATES[0]);
+  p.name = "Carte " + (cards.length + 1);
+  addCard(p);
+  toast("Nouvelle carte — choisis un modèle dans Styles ou importe tes calques");
+}
+function duplicateCard() {
+  syncActiveCard();
+  const p = JSON.parse(cards[activeCard].snap);
+  p.name = (p.name || "Carte") + " copie";
+  addCard(p, activeCard + 1);
+  toast("Carte dupliquée");
+}
+function closeCard(i) {
+  if (cards.length <= 1) { toast("Il faut garder au moins une carte"); return; }
+  const name = (i === activeCard ? project.name : JSON.parse(cards[i].snap).name) || "cette carte";
+  if (!confirm(`Fermer « ${name} » ? (pense à 💾 Enregistrer si tu veux la garder en fichier)`)) return;
+  syncActiveCard();
+  cards.splice(i, 1);
+  const next = i < activeCard ? activeCard - 1 : i === activeCard ? Math.min(i, cards.length - 1) : activeCard;
+  activeCard = -1;
+  loadCard(next);
+  scheduleSave();
+}
+function renderCardTabs() {
+  const bar = $("#cardTabs");
+  if (!bar) return;
+  bar.innerHTML = "";
+  cards.forEach((c, i) => {
+    const name = i === activeCard ? project.name : (() => { try { return JSON.parse(c.snap).name; } catch (e) { return ""; } })();
+    const t = h(`<div class="ctab ${i === activeCard ? "on" : ""}" draggable="true" title="${esc(name || "Carte")} — double-clic = renommer, glisser = réordonner"><span class="ct-n">${esc(name || "Carte " + (i + 1))}</span><button class="ct-x" title="Fermer la carte" aria-label="Fermer">×</button></div>`);
+    t.addEventListener("click", (e) => { if (e.target.closest(".ct-x")) { closeCard(i); return; } switchCard(i); });
+    t.addEventListener("auxclick", (e) => { if (e.button === 1) closeCard(i); });
+    t.addEventListener("dblclick", (e) => {
+      if (e.target.closest(".ct-x") || i !== activeCard) return;
+      const n = t.querySelector(".ct-n");
+      n.innerHTML = `<input value="${esc(project.name || "")}" />`;
+      const inp = n.querySelector("input");
+      inp.focus();
+      inp.select();
+      let done = false;
+      const fin = (ok) => { if (done) return; done = true; if (ok) { project.name = inp.value.trim() || project.name; $("#docName").value = project.name; $("#metaName").textContent = project.name.toUpperCase(); commit(); } renderCardTabs(); };
+      inp.addEventListener("keydown", (ev) => { ev.stopPropagation(); if (ev.key === "Enter") fin(true); if (ev.key === "Escape") fin(false); });
+      inp.addEventListener("blur", () => fin(true));
+      inp.addEventListener("click", (ev) => ev.stopPropagation());
+    });
+    t.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/card-tab", String(i)); });
+    t.addEventListener("dragover", (e) => { if ([...e.dataTransfer.types].includes("text/card-tab")) e.preventDefault(); });
+    t.addEventListener("drop", (e) => {
+      const from = +e.dataTransfer.getData("text/card-tab");
+      if (isNaN(from) || from === i) return;
+      e.preventDefault();
+      syncActiveCard();
+      const activeId = cards[activeCard].id;
+      const [m] = cards.splice(from, 1);
+      cards.splice(i, 0, m);
+      activeCard = cards.findIndex((c) => c.id === activeId);
+      renderCardTabs();
+      scheduleSave();
+    });
+    bar.appendChild(t);
+  });
+  const add = h(`<button class="ctab-add" title="Nouvelle carte">+</button>`);
+  add.onclick = newCard;
+  const dup = h(`<button class="ctab-add" title="Dupliquer la carte active (calques compris)">⧉</button>`);
+  dup.onclick = duplicateCard;
+  bar.append(add, dup);
+  bar.querySelector(".ctab.on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
 /* ================= démarrage ================= */
 (async function init() {
-  let saved = null;
-  try { saved = JSON.parse((await idbGetE("editor")) || "null"); } catch (e) {}
-  if (!saved) { try { saved = JSON.parse(localStorage.getItem(LS_KEY) || "null"); } catch (e) {} }
-  if (saved && saved.layers) {
-    project = Object.assign({ finish: { grain: 0 }, uploads: [] }, saved);
-    project.layers = project.layers.map(withDefaults);
-    migrate(project);
+  const ws = await idbGetE("workspace");
+  if (ws && ws.cards && ws.cards.length) {
+    cards = ws.cards.map((snap) => { let id; try { id = JSON.parse(snap).cardId; } catch (e) {} return { id: id || newCardId(), snap, hist: null, hIndex: -1 }; });
+    activeCard = Math.min(ws.active || 0, cards.length - 1);
   } else {
-    project = null;
-    project = projectFromTemplate(TEMPLATES[0]);
+    let saved = null;
+    try { saved = JSON.parse((await idbGetE("editor")) || "null"); } catch (e) {}
+    if (!saved) { try { saved = JSON.parse(localStorage.getItem(LS_KEY) || "null"); } catch (e) {} }
+    const first = saved && saved.layers ? saved : projectFromTemplate(TEMPLATES[0]);
+    cards = [{ id: first.cardId || newCardId(), snap: JSON.stringify(first), hist: null, hIndex: -1 }];
+    activeCard = 0;
   }
+  loadCard(activeCard);
   renderLibrary();
   renderStyles();
-  render();
-  commit();
   saveDirty = false;
   $("#saveState").textContent = "✓ Enregistré sur cet appareil";
   zoomFit();
