@@ -289,3 +289,4 @@ L'ancien Studio (onglet de `index.html`) reste intact ; `index.html` a un lien v
 - Export PNG / SVG / image aplatie : image courante de la vidéo figée (`captureFrames` → `l._frame`).
 - `.card.json` : vidéos embarquées (`videoData` dataURL) à l'enregistrement, rangées en IndexedDB à l'ouverture.
 - Carte holo : chaque calque vidéo = son propre plan `{ video: Blob, rect, fit, rot, opacity, loop, speed, depth, bleed }` → `<video>` animé dans `.card__stack` (parallaxe, pop-out, gardé dans holoState).
+- Gomme plus visible : bouton « 🧽 Gomme » dans la barre au-dessus de la carte (message si aucun calque image n'est sélectionné), dans la mini-barre de sélection des calques image, et bloc GOMME en tête de l'inspecteur.

@@ -530,6 +530,7 @@ function drawOverlay() {
     mb.className = "minibar";
     mb.innerHTML =
       `<button data-a="lock" class="${allLocked ? "on" : ""}" title="${allLocked ? "Déverrouiller" : "Verrouiller"} (Ctrl+L)">${allLocked ? "🔒 Verrouillé" : "🔓 Verrouiller"}</button>` +
+      (ls.length === 1 && ls[0].type === "image" && !ls[0].locked ? `<button data-a="erase" class="${eraser.on ? "on" : ""}" title="Gomme (E)">🧽 Gomme</button>` : "") +
       `<button data-a="back" title="Descendre (Ctrl+[)">⤓</button><button data-a="front" title="Monter (Ctrl+])">⤒</button>` +
       `<button data-a="dup" title="Dupliquer (Ctrl+D)">⧉</button><button data-a="del" title="Supprimer (Suppr)">🗑</button>`;
     const top = bb.y * zoom - (ls.length === 1 && !allLocked ? 66 : 38);
@@ -539,6 +540,7 @@ function drawOverlay() {
     mb.addEventListener("click", (ev) => {
       const k = ev.target.closest("button")?.dataset.a;
       if (k === "lock") toggleLock();
+      if (k === "erase") { const l0 = selLayers()[0]; setEraser(!(eraser.on && eraser.layerId === l0.id), l0, "erase"); drawOverlay(); }
       if (k === "back") arrange(-1);
       if (k === "front") arrange(1);
       if (k === "dup") duplicate();
@@ -1028,6 +1030,7 @@ function renderInspector() {
   if (ls.length > 1) return renderMulti(ls);
   const l = ls[0];
   const titles = { text: "PROPRIÉTÉS TEXTE", attack: "ATTAQUE", hp: "HP", badge: "BADGE DE RARETÉ", image: "IMAGE", rect: "FORME", ellipse: "FORME", rule: "FILET", svg: "MICROGRAPHIC", token: "ROND D'ICÔNE", video: "VIDÉO" };
+  if (l.type === "image" && !l.locked) eraserPanel(l);
   const b = box("✥ " + titles[l.type], l.locked ? "🔒 VERROUILLÉ" : TYPE_LABEL[l.type]);
   if (l.locked) {
     b.appendChild(h(`<p class="hint">Calque verrouillé : déverrouille-le pour le modifier.</p>`));
@@ -1159,7 +1162,6 @@ function renderInspector() {
         fRange(b, "Saturation", () => l.fx.sat, (v) => (l.fx.sat = v), 0, 2.5, 0.01, (v) => Math.round(v * 100) + "%");
       }
       if (l.locked) return;
-      eraserPanel(l);
       break;
     }
     case "rect":
@@ -1842,6 +1844,13 @@ async function sendToHolo() {
 $("#expHolo").onclick = sendToHolo;
 $("#holoBtn").onclick = sendToHolo;
 $("#plxBtn").onclick = () => { setPlxPreview(!plxPreview); renderInspector(); };
+$("#eraseBtn").onclick = () => {
+  const l = selLayers()[0];
+  if (eraser.on) { setEraser(false); return; }
+  if (!l || l.type !== "image") { toast("🧽 Sélectionne d'abord un calque IMAGE (clic sur la carte ou dans Calques), puis la gomme"); return; }
+  if (l.locked) { toast("Calque verrouillé — déverrouille-le d'abord"); return; }
+  setEraser(true, l, "erase");
+};
 
 /* ================= clavier ================= */
 document.addEventListener("keydown", (e) => {
@@ -2182,6 +2191,7 @@ function setEraser(on, l, mode = "erase") {
   eraser.mode = mode;
   eraser.layerId = eraser.on ? l.id : null;
   document.body.classList.toggle("erasing", eraser.on);
+  $("#eraseBtn")?.classList.toggle("on", eraser.on);
   if (eraser.on && plxPreview) setPlxPreview(false);
   updateBrushCursor();
   renderInspector();
