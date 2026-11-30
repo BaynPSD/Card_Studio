@@ -2685,10 +2685,14 @@ document.addEventListener("pointerdown", kickVideos, { capture: true });
     if (clone && stage.classList.contains("scene")) {
       const w = card.offsetWidth, h = card.offsetHeight;
       const gap = h * 0.07; /* carte surélevée : le reflet part sous le point de contact au sol */
-      host.style.left = card.offsetLeft + "px";
-      host.style.top = card.offsetTop + h + gap + "px";
-      host.style.width = w + "px";
-      host.style.height = h + "px";
+      /* boîte élargie : la carte inclinée déborde sans être coupée par le masque de fondu */
+      const px = Math.round(w * 0.18), py = Math.round(h * 0.12);
+      host.style.left = card.offsetLeft - px + "px";
+      host.style.top = card.offsetTop + h + gap - py + "px";
+      host.style.width = w + 2 * px + "px";
+      host.style.height = h + py + "px";
+      host.style.setProperty("--refl-px", px + "px");
+      host.style.setProperty("--refl-py", py + "px");
       host.style.setProperty("--refl-p", Math.round(w * 2.4) + "px");
       if (clone.style.cssText !== card.style.cssText) clone.style.cssText = card.style.cssText;
       const cls = card.className;

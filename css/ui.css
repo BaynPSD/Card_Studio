@@ -870,12 +870,22 @@ body.recording .stage-hint, body.recording .drop-overlay { display: none !import
   display: block;
   position: absolute;
   pointer-events: none;
-  transform-origin: 50% 0;
+  transform-origin: 50% var(--refl-py, 0px);
   transform: perspective(var(--refl-p, 900px)) rotateX(-50deg);
-  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.22) 30%, rgba(0, 0, 0, 0.06) 60%, transparent 85%);
-  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.22) 30%, rgba(0, 0, 0, 0.06) 60%, transparent 85%);
+  --refl-fade: linear-gradient(to bottom, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.5) var(--refl-py, 0px), rgba(0, 0, 0, 0.22) 36%, rgba(0, 0, 0, 0.06) 62%, transparent 86%);
+  -webkit-mask-image: var(--refl-fade);
+  mask-image: var(--refl-fade);
   z-index: 0;
 }
-.card-reflection > .card { position: absolute !important; inset: 0 !important; width: 100% !important; transform: scaleY(-1); margin: 0 !important; }
+.card-reflection > .card { position: absolute !important; left: var(--refl-px, 0px) !important; right: var(--refl-px, 0px) !important; top: var(--refl-py, 0px) !important; bottom: 0 !important; width: auto !important; transform: scaleY(-1); margin: 0 !important; }
 .card-reflection .card__rotator { box-shadow: none !important; }
 .stage.scene #card { z-index: 2; }
+/* le reflet ne garde que l'image de la carte : pas de calques de brillance (ils formaient un rectangle fixe) ni d'ombre */
+.stage.scene .card-reflection .card .card__rotator { box-shadow: none !important; }
+.card-reflection .card__shine,
+.card-reflection .card__glitter,
+.card-reflection .card__glare,
+.card-reflection .card__glare2,
+.card-reflection .card__texture,
+.card-reflection .card__back { display: none !important; }
+.card-reflection .card__front { clip-path: none !important; border-radius: var(--card-radius) !important; overflow: hidden; }
