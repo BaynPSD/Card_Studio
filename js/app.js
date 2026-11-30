@@ -2155,6 +2155,7 @@ function setParallaxStack(layers, amount = 1) {
   let stack = front.querySelector(".card__stack");
   if (stack) { stack.querySelectorAll("div").forEach((d) => d._url && URL.revokeObjectURL(d._url)); stack.remove(); }
   card.classList.remove("plx-stack");
+  holoPlx = layers && layers.length ? { layers, amount } : null;
   if (!layers || !layers.length) return;
   stack = document.createElement("div");
   stack.className = "card__stack";
@@ -2498,3 +2499,85 @@ refreshInspector = function () {
   setTimeout(off, 600);
   setTimeout(off, 1600); /* après une éventuelle restauration de session */
 })();
+
+/* ==========================================================================================
+   💾 Carte holo : tout est gardé (images, effet, options, plans parallaxe) — onglet changé ou site quitté.
+   IndexedDB « cardstudio » / kv / « holoState ». Restauré automatiquement au retour.
+   ========================================================================================== */
+let holoPlx = null;
+function holoIdb(mode, fn) {
+  return new Promise((res) => {
+    try {
+      const rq = indexedDB.open("cardstudio", 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore("kv");
+      rq.onerror = () => res(null);
+      rq.onsuccess = () => {
+        const tx = rq.result.transaction("kv", mode);
+        const r = fn(tx.objectStore("kv"));
+        tx.oncomplete = () => res(r && "result" in r ? r.result : null);
+        tx.onerror = () => res(null);
+      };
+    } catch (e) { res(null); }
+  });
+}
+function holoControls() {
+  const o = {};
+  document.querySelectorAll("#pane-card input[id], #pane-card select[id], .panel > label input[id]").forEach((el) => {
+    if (el.type === "file") return;
+    o[el.id] = el.type === "checkbox" ? el.checked : el.value;
+  });
+  return o;
+}
+function holoState() {
+  const files = {};
+  for (const n of ["card", "mask", "foil", "back", "fg"]) if (slots[n] && slots[n].custom && slots[n].file) files[n] = slots[n].file;
+  return { v: 1, effect: currentEffect, controls: holoControls(), files, plx: holoPlx };
+}
+let holoSig = "";
+function holoSignature(st) {
+  return JSON.stringify([st.effect, st.controls, Object.entries(st.files).map(([k, f]) => k + f.name + f.size + (f.lastModified || 0)), st.plx ? st.plx.layers.length + "/" + st.plx.amount : 0]);
+}
+let holoReady = false;
+async function holoSave(force) {
+  if (!holoReady) return;
+  const st = holoState();
+  const sig = holoSignature(st);
+  if (!force && sig === holoSig) return;
+  holoSig = sig;
+  await holoIdb("readwrite", (s) => s.put(st, "holoState"));
+}
+async function holoRestore() {
+  const fromEd = location.hash === "#from-editor";
+  const st = await holoIdb("readonly", (s) => s.get("holoState"));
+  if (st) {
+    if (!fromEd) {
+      /* l'image de carte d'abord (elle régénère masque / foil), puis les images perso */
+      for (const n of ["card", "mask", "foil", "back", "fg"]) if (st.files && st.files[n]) { try { await setSlotFile(n, st.files[n]); } catch (e) {} }
+    }
+    if (st.effect) applyEffect(st.effect);
+    for (const [id, v] of Object.entries(st.controls || {})) {
+      const el = document.getElementById(id);
+      if (!el || id === "plxStackBox" || id === "studioBox") continue;
+      if (el.type === "checkbox") { if (el.checked === v) continue; el.checked = v; }
+      else { if (el.value === String(v)) continue; el.value = v; }
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    if (!fromEd && st.plx && st.plx.layers) {
+      setParallaxStack(st.plx.layers, st.plx.amount);
+      const b = document.getElementById("plxStackBox");
+      if (b && st.controls && st.controls.plxStackBox === false) { b.checked = false; card.classList.remove("plx-stack"); }
+    }
+  }
+  holoReady = true;
+  /* arrivée depuis le Card maker : sa carte (chargée par fromEditor) devient l'état sauvegardé */
+  if (fromEd) setTimeout(() => holoSave(true), 2500);
+}
+if (document.body.classList.contains("no-studio")) {
+  setTimeout(holoRestore, 150);
+  setInterval(() => holoSave(false), 1500);
+  document.addEventListener("input", () => setTimeout(() => holoSave(false), 50), true);
+  document.addEventListener("click", () => setTimeout(() => holoSave(false), 50), true);
+  window.addEventListener("pagehide", () => holoSave(true));
+  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && holoSave(true));
+}

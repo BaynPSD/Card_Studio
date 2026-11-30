@@ -292,6 +292,7 @@ function snapshot() {
 }
 function commit() {
   clearTimeout(commitTimer);
+  commitTimer = null;
   const s = snapshot();
   if (hist[hIndex] === s) return;
   hist = hist.slice(0, hIndex + 1);
@@ -309,18 +310,52 @@ function restore(s) {
 }
 function undo() { if (hIndex > 0) { hIndex--; restore(hist[hIndex]); } }
 function redo() { if (hIndex < hist.length - 1) { hIndex++; restore(hist[hIndex]); } }
+/* autosave en IndexedDB (plusieurs centaines de Mo possibles, contre ~5 Mo pour localStorage) */
+function idbReq(mode, fn) {
+  return new Promise((res, rej) => {
+    let rq;
+    try { rq = indexedDB.open("cardstudio", 1); } catch (e) { return rej(e); }
+    rq.onupgradeneeded = () => rq.result.createObjectStore("kv");
+    rq.onerror = () => rej(rq.error);
+    rq.onsuccess = () => {
+      const tx = rq.result.transaction("kv", mode);
+      const r = fn(tx.objectStore("kv"));
+      tx.oncomplete = () => res(r && "result" in r ? r.result : undefined);
+      tx.onerror = () => rej(tx.error);
+    };
+  });
+}
+const idbSet = (k, v) => idbReq("readwrite", (st) => st.put(v, k));
+const idbGetE = (k) => idbReq("readonly", (st) => st.get(k)).catch(() => null);
+let saveDirty = false;
+async function saveNow() {
+  clearTimeout(saveTimer);
+  if (!project) return;
+  const snap = snapshot();
+  try {
+    await idbSet("editor", snap);
+    saveDirty = false;
+    $("#saveState").textContent = "✓ Enregistré sur cet appareil";
+    try { localStorage.removeItem(LS_KEY); } catch (e) {}
+  } catch (e) {
+    try { localStorage.setItem(LS_KEY, snap); saveDirty = false; $("#saveState").textContent = "✓ Enregistré sur cet appareil"; }
+    catch (e2) { $("#saveState").textContent = "⚠ Autosave impossible — pense à 💾 Enregistrer"; }
+  }
+}
 function scheduleSave() {
+  saveDirty = true;
   $("#saveState").textContent = "… enregistrement";
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    try {
-      localStorage.setItem(LS_KEY, snapshot());
-      $("#saveState").textContent = "✓ Enregistré sur cet appareil";
-    } catch (e) {
-      $("#saveState").textContent = "⚠ Trop lourd pour l'autosave — pense à 💾 Enregistrer";
-    }
-  }, 500);
+  saveTimer = setTimeout(saveNow, 400);
 }
+/* on quitte l'onglet / la page : on enregistre tout de suite (y compris un changement encore en attente) */
+function flushSave() {
+  if (commitTimer) { clearTimeout(commitTimer); commit(); }
+  if (saveDirty) saveNow();
+  try { localStorage.setItem("cardstudio.editor.ui", JSON.stringify({ tab: $(".tabs button.on")?.dataset.tab, plx: plxPreview, zoom })); } catch (e) {}
+}
+window.addEventListener("pagehide", flushSave);
+document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && flushSave());
 
 /* ================= zoom ================= */
 function setZoom(z) {
@@ -1582,6 +1617,8 @@ async function sendToHolo() {
       }
     }
     await idbPut("holo", pack);
+    flushSave();
+    await saveNow();
     try { localStorage.removeItem("cardstudio.holo"); } catch (e) {}
     location.href = "holo.html#from-editor";
   } catch (e) { exportErr(e); toast("⚠ Aperçu holo impossible ici (ouvre le site en ligne)"); }
@@ -1763,9 +1800,10 @@ function importParallaxLayers() {
 }
 
 /* ================= démarrage ================= */
-(function init() {
+(async function init() {
   let saved = null;
-  try { saved = JSON.parse(localStorage.getItem(LS_KEY) || "null"); } catch (e) {}
+  try { saved = JSON.parse((await idbGetE("editor")) || "null"); } catch (e) {}
+  if (!saved) { try { saved = JSON.parse(localStorage.getItem(LS_KEY) || "null"); } catch (e) {} }
   if (saved && saved.layers) {
     project = Object.assign({ finish: { grain: 0 }, uploads: [] }, saved);
     project.layers = project.layers.map(withDefaults);
@@ -1778,7 +1816,17 @@ function importParallaxLayers() {
   renderStyles();
   render();
   commit();
+  saveDirty = false;
+  $("#saveState").textContent = "✓ Enregistré sur cet appareil";
   zoomFit();
+  /* état de l'interface : onglet de gauche, aperçu parallaxe, zoom */
+  let ui = null;
+  try { ui = JSON.parse(localStorage.getItem("cardstudio.editor.ui") || "null"); } catch (e) {}
+  if (ui) {
+    if (ui.tab) $(`.tabs button[data-tab="${ui.tab}"]`)?.click();
+    if (ui.zoom) setZoom(ui.zoom);
+    if (ui.plx) setPlxPreview(true);
+  }
   /* re-mesure quand les polices web sont prêtes */
   document.fonts.ready.then(() => { renderCanvas(); renderStyles(); });
   document.fonts.addEventListener && document.fonts.addEventListener("loadingdone", () => renderCanvas());
