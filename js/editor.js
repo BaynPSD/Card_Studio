@@ -130,6 +130,11 @@ function hpIconMarkup(l, x, y, d, idp) {
   return `<svg x="${r2(x)}" y="${r2(y)}" width="${r2(d)}" height="${r2(d)}" viewBox="0 0 100 100" overflow="visible">${ring}${inner}</svg>`;
 }
 
+/* activer la parallaxe sur un calque à profondeur 0 : on lui donne une profondeur selon sa place (sous le cadre = arrière, au-dessus = avant) */
+function defaultDepth(l) {
+  const fr = project.layers.find((x) => x.role === "frame" && !x.hidden);
+  return fr && project.layers.indexOf(l) > project.layers.indexOf(fr) ? 40 : -40;
+}
 /* profondeur effective : un calque épinglé 📌 reste fixe (la parallaxe ne le touche pas), sa profondeur est gardée */
 const effDepth = (l) => (l.plxLock ? 0 : l.depth || 0);
 
@@ -748,12 +753,13 @@ function renderLayersPanel() {
     li.className = (sel.includes(l.id) ? "on " : "") + (l.hidden ? "hidden-l" : "");
     li.innerHTML = `<span class="ico">${TYPE_ICON[l.type] || "•"}</span><span class="nm">${esc(l.name || TYPE_LABEL[l.type])}</span>` +
       `<button class="lb ren" title="Renommer" aria-label="Renommer">✏</button>` +
-      `<button class="lb pin ${l.plxLock ? "off" : (l.depth || 0) ? "act" : ""}" title="${l.plxLock ? "Parallaxe COUPÉE sur ce calque (clic = réactiver)" : "Parallaxe active sur ce calque" + ((l.depth || 0) ? " (profondeur " + l.depth + ")" : " — profondeur 0 : règle-la dans le panneau") + " — clic = couper"}" aria-label="Parallaxe du calque">🧿</button>` +
+      `<button class="lb pin ${l.plxLock ? "off" : (l.depth || 0) ? "act" : "zero"}" title="${l.plxLock ? "Parallaxe COUPÉE sur ce calque (clic = réactiver)" : "Parallaxe active sur ce calque" + ((l.depth || 0) ? " (profondeur " + l.depth + ")" : " — profondeur 0 : ne bouge pas (clic = lui donner une profondeur)") + ((l.depth || 0) ? " — clic = couper" : "")}" aria-label="Parallaxe du calque">🧿</button>` +
       `<button class="lb eye" title="Afficher / masquer" aria-label="Afficher ou masquer">${l.hidden ? "◌" : "👁"}</button>` +
       `<button class="lb lock ${l.locked ? "act" : ""}" title="${l.locked ? "Déverrouiller" : "Verrouiller"}" aria-label="Verrouiller">${l.locked ? "🔒" : "🔓"}</button>`;
     li.addEventListener("click", (e) => {
       if (e.target.closest(".ren")) { renameLayer(l.id); return; }
       if (e.target.closest(".pin")) {
+        if (!l.plxLock && !(l.depth || 0)) { l.depth = defaultDepth(l); renderCanvas(); renderLayersPanel(); renderInspector(); commit(); toast("🧿 Profondeur " + l.depth + " donnée à ce calque — règle-la dans le panneau de droite"); return; }
         l.plxLock = !l.plxLock;
         renderCanvas(); renderLayersPanel(); renderInspector(); commit();
         toast(l.plxLock ? "🧿 Parallaxe coupée sur ce calque (il reste fixe)" : "🧿 Parallaxe réactivée — profondeur " + (l.depth || 0));
@@ -1117,8 +1123,13 @@ function renderInspector() {
     };
     g.appendChild(w);
   }
-  fToggle(g, "🧿 Effet parallaxe sur ce calque", () => !l.plxLock, (v) => { l.plxLock = !v; renderCanvas(); renderLayersPanel(); setTimeout(renderInspector, 0); });
-  if (!l.plxLock) fRange(g, "🧿 Profondeur parallaxe (← arrière · avant →)", () => l.depth || 0, (v) => { const was = (l.depth || 0) > 0; l.depth = v; if (was !== v > 0) setTimeout(renderInspector, 0); }, -100, 100, 1, (v) => (v === 0 ? "fixe" : v > 0 ? "avant +" + v : "arrière " + v));
+  fToggle(g, "🧿 Effet parallaxe sur ce calque", () => !l.plxLock, (v) => { l.plxLock = !v; if (v && !(l.depth || 0)) l.depth = defaultDepth(l); renderCanvas(); renderLayersPanel(); setTimeout(renderInspector, 0); });
+  if (!l.plxLock && !(l.depth || 0)) {
+    const w = h(`<div class="warn">⚠ Profondeur à <b>0</b> : la parallaxe est activée mais ce calque ne bouge pas.<button class="tbtn">Donner une profondeur ${defaultDepth(l) > 0 ? "avant (+40)" : "arrière (−40)"}</button></div>`);
+    w.querySelector("button").onclick = () => { l.depth = defaultDepth(l); renderCanvas(); renderLayersPanel(); renderInspector(); commit(); };
+    g.appendChild(w);
+  }
+  if (!l.plxLock) fRange(g, "🧿 Profondeur parallaxe (← arrière · avant →)", () => l.depth || 0, (v) => { const was = Math.sign(l.depth || 0); l.depth = v; if (was !== Math.sign(v)) { setTimeout(renderInspector, 0); renderLayersPanel(); } }, -100, 100, 1, (v) => (v === 0 ? "fixe" : v > 0 ? "avant +" + v : "arrière " + v));
   g.appendChild(actionsRow());
 }
 function actionsRow() {

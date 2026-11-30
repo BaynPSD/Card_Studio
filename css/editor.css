@@ -334,3 +334,6 @@ body.erasing #cardSvg, body.erasing .stage { cursor: none; }
 body.erasing .overlay .selbox .h, body.erasing .overlay .minibar { display: none; }
 .erase-prev { position: absolute; overflow: hidden; pointer-events: none; transform-origin: center; z-index: 4; }
 .erase-prev canvas { position: absolute; }
+
+.layer-list .lb.pin.zero { opacity: 0.55; position: relative; }
+.layer-list .lb.pin.zero::after { content: "0"; position: absolute; right: -3px; bottom: -4px; font: 700 8px var(--mono); color: #ffb347; }
