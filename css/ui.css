@@ -806,3 +806,50 @@ body.no-studio #pane-studio,
 body.no-studio .tab[data-tab="studio"] { display: none !important; }
 .site-tabs a.tab { text-decoration: none; text-align: center; display: flex; align-items: center; justify-content: center; }
 .slot img:not([src]), .slot img[src=""] { visibility: hidden; }
+
+/* ==========================================================================================
+   🏛️ SCÈNE « galerie blanche » — proportions de la référence FELIX (1842 × 2016) :
+   carte = 55,9 % de la largeur, haut à 11,65 %, sol (horizon) à 69 % ; reflet miroir au sol.
+   ========================================================================================== */
+.stage.scene {
+  flex: 1 1 420px;
+  max-width: calc((100vh - 70px) * 0.9137);
+  aspect-ratio: 1842 / 2016;
+  min-height: 0;
+  display: block;
+  margin: 0 auto;
+  border: 0;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #eef0f7 url("../img/scene/gallery.svg") center / cover no-repeat;
+  box-shadow: 0 20px 60px -20px rgba(0, 0, 0, 0.6);
+}
+.stage.scene #card {
+  position: absolute;
+  left: 22.05%;
+  top: 11.65%;
+  width: 55.9%;
+  /* reflet : miroir sous la carte, fondu vers le bas (Chrome / Edge / Safari) */
+  -webkit-box-reflect: below 1.4% linear-gradient(to bottom, transparent 38%, rgba(0, 0, 0, 0.14) 62%, rgba(0, 0, 0, 0.5) 86%, rgba(0, 0, 0, 0.7) 100%);
+}
+/* ombre de contact douce sur le sol */
+.stage.scene::after {
+  content: "";
+  position: absolute;
+  left: 24%;
+  right: 24%;
+  top: 80.6%;
+  height: 2.2%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(40, 50, 90, 0.28), rgba(40, 50, 90, 0) 70%);
+  pointer-events: none;
+  filter: blur(4px);
+}
+/* pas de halo coloré néon dans un décor clair : ombre portée sobre */
+.stage.scene .card .card__rotator {
+  box-shadow: 0 2px 3px rgba(20, 30, 70, 0.25), 0 18px 40px -18px rgba(20, 30, 70, 0.45) !important;
+}
+.stage.scene .stage-hint { color: #5b6487; bottom: 1.2%; }
+.stage.scene .drop-overlay { color: #1d2550; }
+/* pas de reflet pendant le zoom plein écran (carte cliquée) */
+.stage.scene #card.active { -webkit-box-reflect: unset; }

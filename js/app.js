@@ -376,6 +376,8 @@ function fitCard() {
   const availW = Math.max(160, stage.clientWidth - 16);
   const availH = Math.max(160, stage.clientHeight - 24);
   let w = Math.min(settings.size, availW, availH * aspect);
+  /* décor galerie : la carte garde les proportions de la référence (55,9 % de la largeur de la scène) */
+  if (stage.classList.contains("scene")) w = stage.clientWidth * 0.559;
   w = Math.max(160, Math.round(w));
   card.style.width = w + "px";
   card.style.setProperty("--st-fs", w / 100 + "px");
@@ -2607,3 +2609,15 @@ if (document.body.classList.contains("no-studio")) {
   window.addEventListener("pagehide", () => holoSave(true));
   document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && holoSave(true));
 }
+
+/* ---------- 🏛️ décor « galerie blanche » + reflet au sol (case #sceneBox, gardée dans holoState) ---------- */
+(function scene() {
+  const box = document.getElementById("sceneBox");
+  const st = document.getElementById("stage");
+  if (!box || !st) return;
+  const apply = () => { st.classList.toggle("scene", box.checked); requestAnimationFrame(() => fitCard()); };
+  new ResizeObserver(() => st.classList.contains("scene") && fitCard()).observe(st);
+  box.addEventListener("input", apply);
+  box.addEventListener("change", apply);
+  apply();
+})();
