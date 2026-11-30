@@ -1864,7 +1864,8 @@ async function sendToHolo() {
 }
 $("#expHolo").onclick = sendToHolo;
 $("#holoBtn").onclick = sendToHolo;
-$("#plxBtn").onclick = () => { setPlxPreview(!plxPreview); renderInspector(); };
+$("#plxBtn").onclick = () => { setPlxPreview(true); renderInspector(); };
+$("#studioModeBtn").onclick = () => { setPlxPreview(false); renderInspector(); };
 $("#eraseBtn").onclick = () => {
   const l = selLayers()[0];
   if (eraser.on) { setEraser(false); return; }
@@ -1898,6 +1899,8 @@ document.addEventListener("keydown", (e) => {
   if (mod && k === "[") { e.preventDefault(); arrange(-1); return; }
   if (k === "Delete" || k === "Backspace") { e.preventDefault(); removeSel(); return; }
   if (e.altKey && (k === "ArrowRight" || k === "ArrowLeft") && cards.length > 1) { e.preventDefault(); switchCard((activeCard + (k === "ArrowRight" ? 1 : cards.length - 1)) % cards.length); return; }
+  if (!mod && !e.altKey && (k === "s" || k === "S") && !eraser.on) { setPlxPreview(false); renderInspector(); return; }
+  if (!mod && !e.altKey && (k === "p" || k === "P") && !eraser.on) { setPlxPreview(true); renderInspector(); return; }
   if (k === "F2" && sel.length === 1) { e.preventDefault(); $('.tabs button[data-tab="layers"]').click(); renameLayer(sel[0]); return; }
   if (k === "Escape") { select([]); modal.hidden = true; return; }
   if (k === "Enter" && sel.length === 1) { const l = selLayers()[0]; if (["text", "attack", "hp", "badge"].includes(l.type) && !l.locked) { e.preventDefault(); startInlineEdit(l, l.type === "hp" ? "value" : "text"); } return; }
@@ -2080,6 +2083,7 @@ function _oldMigrate(p) {
 const PLX_MAX = 28; /* déplacement max (px carte) à profondeur 100 × intensité 100 % */
 let plxPreview = false;
 function plxApply(nx, ny) {
+  if (!plxPreview) { svgEl.querySelectorAll("g.plx").forEach((g) => g.removeAttribute("transform")); wrap.style.transform = ""; return; }
   const k = (project.plxAmount ?? 1) * PLX_MAX;
   svgEl.querySelectorAll("g.plx").forEach((g) => {
     const d = (+g.dataset.d || 0) / 100;
@@ -2092,7 +2096,9 @@ function plxApply(nx, ny) {
 function setPlxPreview(on) {
   plxPreview = on;
   document.body.classList.toggle("plx-on", on);
+  if (!on) plxApply(0, 0);
   $("#plxBtn")?.classList.toggle("on", on);
+  $("#studioModeBtn")?.classList.toggle("on", !on);
   if (!on) plxApply(0, 0);
   if (on && !project.layers.some((l) => l.depth)) toast("Aucune profondeur réglée : « Répartir les profondeurs » ou règle-la sur chaque calque");
 }
