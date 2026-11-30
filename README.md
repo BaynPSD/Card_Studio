@@ -69,5 +69,5 @@ licenses/             licences GPL-3.0 des projets d'origine
 
 ## 🎥 Vidéo de l'effet (enregistrement sans curseur)
 - **Card maker → Exporter → « 🎥 Vidéo de l'effet parallaxe »** : décor (galerie blanche + reflet, fond sombre, ou carte seule), durée 4–12 s, 1080p / 1440p / 4K, 30 ou 60 i/s. La carte suit un mouvement en « 8 » qui boucle parfaitement ; les calques vidéo restent animés. Rendu image par image, donc jamais de souris. Fichier MP4 (H.264) sur Chrome/Edge, sinon WebM.
-- **Carte holo → « 🎥 Enregistrer une vidéo »** : filme le vrai rendu holo 3D (reflets, brillance, parallaxe, décor, reflet au sol). Choisir « cet onglet » dans la fenêtre de partage de Chrome/Edge : seule la scène est filmée, le curseur est masqué et la carte bouge toute seule (huit, balayage ou cercle).
+- **Carte holo → « 🎥 Enregistrer une vidéo »** : la scène est recalculée directement (js/holo-rec.js, WebGL) : décor + carte inclinée en 3D avec reflets holo, parallaxe, calques vidéo et reflet au sol. Pas de fenêtre de partage, pas de curseur, seul l'emplacement de la scène est filmé. Mouvement huit / balayage / cercle, 1080p–4K.
 - La vidéo exportée peut être redéposée dans le Card maker comme calque vidéo.

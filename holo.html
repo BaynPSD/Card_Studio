@@ -8,8 +8,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Barlow:wght@400;600;700&family=Poppins:ital,wght@0,500;0,600;0,700;1,400;1,700;1,800;1,900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/cards.css?v=1795780000" />
-  <link rel="stylesheet" href="css/ui.css?v=1795780000" />
+  <link rel="stylesheet" href="css/cards.css?v=1795790000" />
+  <link rel="stylesheet" href="css/ui.css?v=1795790000" />
 </head>
 <body class="no-studio">
   <header>
@@ -100,9 +100,10 @@
             <label>Durée <select id="recDur"><option value="4">4 s</option><option value="6">6 s</option><option value="8" selected>8 s</option><option value="12">12 s</option></select></label>
             <label>Mouvement <select id="recMove"><option value="eight" selected>Huit (boucle)</option><option value="sweep">Balayage gauche ↔ droite</option><option value="orbit">Cercle</option></select></label>
             <label>Images/s <select id="recFps"><option value="30">30</option><option value="60" selected>60</option></select></label>
+            <label>Qualité <select id="recQ"><option value="1080">1080p</option><option value="1440" selected>1440p</option><option value="2160">4K</option></select></label>
           </div>
-          <button type="button" class="btn primary" id="recBtn">⏺ Enregistrer (carte + fond, sans curseur)</button>
-          <p class="hint" id="recMsg">Chrome / Edge : choisis « cet onglet » dans la fenêtre de partage — seule la scène est filmée.</p>
+          <button type="button" class="btn primary" id="recBtn">⏺ Enregistrer (fond + carte, sans curseur)</button>
+          <p class="hint" id="recMsg">Seule la scène est filmée (décor + carte + reflet) — aucune fenêtre de partage, aucun curseur.</p>
         </div>
         <label class="auto-row">
           <input type="checkbox" id="sceneBox" checked />
@@ -389,6 +390,7 @@
   </main>
 
   <div class="veil" id="veil" hidden></div>
-  <script src="js/app.js?v=1795780000"></script>
+  <script src="js/app.js?v=1795790000"></script>
+  <script src="js/holo-rec.js?v=1795790000"></script>
 </body>
 </html>
