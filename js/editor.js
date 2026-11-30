@@ -1428,7 +1428,7 @@ $$(".add-grid button").forEach((b) =>
     const k = b.dataset.add;
     if (k === "text") addLayer({ type: "text", name: "Texte", text: "Nouveau texte", font: "Poppins", size: 40, weight: 800, italic: true, color: "#ffffff" });
     if (k === "rect") addLayer({ type: "rect", name: "Forme", w: 220, h: 140, fill: "#b9bdff", radius: 12 });
-    if (k === "image") addImage();
+    if (k === "image") { const i = document.createElement("input"); i.type = "file"; i.accept = "image/*"; i.multiple = true; i.onchange = () => addFilesAsLayers([...i.files], null, null); i.click(); }
     if (k === "svg") { pendingSvgTarget = null; $("#svgFile").click(); }
   })
 );
@@ -1737,17 +1737,109 @@ $("#zoomOut").onclick = () => setZoom(zoom / 1.15);
 $("#zoomFit").onclick = zoomFit;
 stage.addEventListener("wheel", (e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom(zoom * (e.deltaY < 0 ? 1.08 : 1 / 1.08)); } }, { passive: false });
 window.addEventListener("resize", () => zoomFit());
-/* glisser une image sur la carte = nouvelle illustration */
-stage.addEventListener("dragover", (e) => e.preventDefault());
+/* ==========================================================================================
+   ⬇ Glisser des images (PNG, JPG, WebP, SVG) sur la carte = NOUVEAUX CALQUES.
+   Inséré sous le cadre (dans la carte), centré sur le point de dépôt ; format carte → plein cadre.
+   Shift en lâchant = remplacer l'illustration. Glisser sur la liste Calques = inséré à cet endroit.
+   ========================================================================================== */
+const imgFiles = (dt) => [...((dt && dt.files) || [])].filter((f) => f.type.startsWith("image/"));
+const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+async function layerFromFile(f, at, dropPt) {
+  if (f.type === "image/svg+xml") {
+    const doc = new DOMParser().parseFromString(await f.text(), "image/svg+xml");
+    const root = doc.querySelector("svg");
+    if (root) {
+      root.querySelectorAll("script,foreignObject").forEach((n) => n.remove());
+      [...root.querySelectorAll("*")].forEach((n) => [...n.attributes].forEach((x) => { if (/^on/i.test(x.name)) n.removeAttribute(x.name); }));
+      const vb = root.getAttribute("viewBox") || `0 0 ${parseFloat(root.getAttribute("width")) || 100} ${parseFloat(root.getAttribute("height")) || 100}`;
+      const [, , vw, vh] = vb.split(/[\s,]+/).map(Number);
+      const w = 240, hh = (w * vh) / vw || 240;
+      return withDefaults({ type: "svg", name: f.name.replace(/\.svg$/i, "").slice(0, 24), svg: root.innerHTML, vb, color: "#ffffff",
+        x: r2(clamp((dropPt ? dropPt.x : CARD_W / 2) - w / 2, -w / 2, CARD_W - w / 2)), y: r2(clamp((dropPt ? dropPt.y : CARD_H / 2) - hh / 2, -hh / 2, CARD_H - hh / 2)), w, h: hh });
+    }
+  }
+  const src = await fileToDataURL(f, 1600);
+  const im = new Image();
+  await new Promise((r) => { im.onload = r; im.onerror = r; im.src = src; });
+  const ar = (im.width || 1) / (im.height || 1);
+  let L;
+  if (Math.abs(ar - CARD_W / CARD_H) < 0.08) L = { x: 0, y: 0, w: CARD_W, h: CARD_H, fit: "cover" };
+  else {
+    const w = ar >= 1 ? CARD_W * 0.7 : CARD_H * 0.55 * ar, hh = w / ar;
+    const cx = dropPt ? dropPt.x : CARD_W / 2, cy = dropPt ? dropPt.y : CARD_H / 2;
+    L = { x: r2(cx - w / 2), y: r2(cy - hh / 2), w: r2(w), h: r2(hh), fit: "contain" };
+  }
+  project.uploads = [{ src, name: f.name.replace(/\.[^.]+$/, "").slice(0, 14) }, ...(project.uploads || [])].slice(0, 8);
+  return withDefaults(Object.assign({ type: "image", name: f.name.replace(/\.[^.]+$/, "").slice(0, 24), src, fx: { gray: 0, contrast: 1, bright: 1, sat: 1 } }, L));
+}
+async function addFilesAsLayers(files, at, dropPt) {
+  if (!files.length) return;
+  if (at == null) {
+    const fr = roleLayer("frame");
+    at = fr ? project.layers.indexOf(fr) : project.layers.length; /* juste sous le cadre */
+  }
+  const ids = [];
+  for (let i = 0; i < files.length; i++) {
+    const pt = dropPt ? { x: dropPt.x + i * 24, y: dropPt.y + i * 24 } : null;
+    const l = await layerFromFile(files[i], at, pt);
+    project.layers.splice(at + ids.length, 0, l);
+    ids.push(l.id);
+  }
+  sel = ids.slice(-1);
+  render();
+  commit();
+  $('.tabs button[data-tab="layers"]').click();
+  toast(files.length > 1 ? `✓ ${files.length} calques ajoutés` : "✓ Calque ajouté — Shift en lâchant = remplacer l'illustration");
+}
+/* repère visuel pendant le glisser */
+let dragDepth = 0;
+const dropHint = document.createElement("div");
+dropHint.className = "drop-hint";
+dropHint.innerHTML = "<b>⬇ Lâche pour ajouter en calque</b><small>Shift = remplacer l'illustration</small>";
+stage.appendChild(dropHint);
+stage.addEventListener("dragenter", (e) => { if (!hasFiles(e)) return; dragDepth++; stage.classList.add("dropping"); });
+stage.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; stage.classList.remove("dropping"); } });
+stage.addEventListener("dragover", (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; dropHint.classList.toggle("shift", e.shiftKey); });
 stage.addEventListener("drop", async (e) => {
   e.preventDefault();
-  const f = e.dataTransfer.files && e.dataTransfer.files[0];
-  if (!f || !f.type.startsWith("image/")) return;
-  const src = await fileToDataURL(f);
-  project.uploads = [{ src, name: f.name.slice(0, 14) }, ...(project.uploads || [])].slice(0, 6);
-  const art = roleLayer("art");
-  if (art) setArt(art, src);
+  dragDepth = 0;
+  stage.classList.remove("dropping");
+  const files = imgFiles(e.dataTransfer);
+  if (!files.length) return;
+  if (e.shiftKey) {
+    const art = roleLayer("art");
+    const src = await fileToDataURL(files[0]);
+    project.uploads = [{ src, name: files[0].name.slice(0, 14) }, ...(project.uploads || [])].slice(0, 8);
+    if (art) { art.hidden = false; setArt(art, src); toast("Illustration remplacée"); }
+    return;
+  }
+  const p = cardPt(e);
+  addFilesAsLayers(files, null, p.x > -100 && p.x < CARD_W + 100 && p.y > -100 && p.y < CARD_H + 100 ? p : null);
 });
+/* glisser des fichiers sur la liste Calques = inséré à cet endroit de la pile */
+const layerUl = $("#layerList");
+layerUl.addEventListener("dragover", (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  const li = e.target.closest("li[data-id]");
+  layerUl.querySelectorAll("li").forEach((x) => x.classList.remove("drop-before", "drop-after"));
+  if (li) { const r = li.getBoundingClientRect(); li.classList.add(e.clientY < r.top + r.height / 2 ? "drop-before" : "drop-after"); }
+}, true);
+layerUl.addEventListener("drop", (e) => {
+  const files = imgFiles(e.dataTransfer);
+  if (!files.length) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const li = e.target.closest("li[data-id]");
+  let at = null;
+  if (li) {
+    const idx = project.layers.findIndex((x) => x.id === li.dataset.id);
+    at = li.classList.contains("drop-before") ? idx + 1 : idx; /* liste affichée inversée */
+  }
+  layerUl.querySelectorAll("li").forEach((x) => x.classList.remove("drop-before", "drop-after"));
+  addFilesAsLayers(files, at, null);
+}, true);
+$(".panel.left").addEventListener("dragover", (e) => hasFiles(e) && e.preventDefault());
 
 /* anciens projets : rond ∞ séparé → fusionné dans le bloc HP */
 function migrate(p) {

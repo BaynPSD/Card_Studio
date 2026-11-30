@@ -294,3 +294,11 @@ body.plx-on .overlay .selbox, body.plx-on .overlay .minibar, body.plx-on .overla
 
 .warn { background: #3a2a14; border: 1px solid #7a5520; color: #ffd9a8; border-radius: 9px; padding: 8px 10px; font-size: 11.5px; margin: 4px 0 10px; display: flex; flex-direction: column; gap: 7px; }
 .warn .tbtn { align-self: flex-start; background: var(--orange); color: #1d1206; border: 0; font-weight: 700; }
+
+/* glisser des images sur la carte */
+.drop-hint { display: none; position: absolute; inset: 12px; border: 2px dashed var(--accent); border-radius: 14px; background: #b9bdff14; pointer-events: none; z-index: 20; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+.drop-hint b { background: var(--accent); color: var(--accent-ink); padding: 8px 16px; border-radius: 999px; font-size: 14px; }
+.drop-hint small { color: var(--muted); }
+.drop-hint.shift b::after { content: " → remplacer l'illustration"; }
+.stage.dropping .drop-hint { display: flex; }
+.stage { position: relative; }
