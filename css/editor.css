@@ -347,3 +347,10 @@ body.erasing .overlay .selbox .h, body.erasing .overlay .minibar { display: none
 .mode-seg { padding: 3px; }
 .mode-seg button { padding: 6px 12px; font-size: 12.5px; font-weight: 600; }
 .mode-seg button.on { background: var(--accent); color: var(--accent-ink); box-shadow: none; }
+
+/* 🪄 tampon : repère de la source */
+.clone-mark { display: none; position: absolute; border: 1.5px dashed #5af0d2; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; z-index: 8; }
+.clone-mark::before, .clone-mark::after { content: ""; position: absolute; left: 50%; top: 50%; background: #5af0d2; transform: translate(-50%, -50%); }
+.clone-mark::before { width: 10px; height: 1.5px; }
+.clone-mark::after { width: 1.5px; height: 10px; }
+body:not(.erasing) .clone-mark { display: none !important; }

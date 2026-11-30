@@ -1866,6 +1866,13 @@ $("#expHolo").onclick = sendToHolo;
 $("#holoBtn").onclick = sendToHolo;
 $("#plxBtn").onclick = () => { setPlxPreview(true); renderInspector(); };
 $("#studioModeBtn").onclick = () => { setPlxPreview(false); renderInspector(); };
+$("#stampBtn").onclick = () => {
+  const l = selLayers()[0];
+  if (eraser.on && eraser.mode === "clone") { setEraser(false); return; }
+  if (!l || l.type !== "image") { toast("🪄 Sélectionne d'abord un calque IMAGE, puis le tampon (Alt + clic = source)"); return; }
+  if (l.locked) { toast("Calque verrouillé — déverrouille-le d'abord"); return; }
+  setEraser(true, l, "clone");
+};
 $("#eraseBtn").onclick = () => {
   const l = selLayers()[0];
   if (eraser.on) { setEraser(false); return; }
@@ -2192,9 +2199,9 @@ function popOut(l, on = true) {
 /* ================= 🧽 GOMME (calques image) =================
    Efface (ou restaure depuis l'original) les pixels de l'image du calque, au pinceau.
    Pendant le trait : aperçu sur un <canvas> posé au-dessus du calque ; au relâché : image ré-encodée (webp, transparence) → Ctrl+Z possible. */
-const eraser = { on: false, mode: "erase", size: 40, soft: 0.5, layerId: null };
+const eraser = { on: false, mode: "erase", size: 40, soft: 0.5, layerId: null, srcCard: null, offCard: null };
 function eraserPanel(l) {
-  const b = box("🧽 GOMME", eraser.on && eraser.layerId === l.id ? "ACTIVE · E" : "TOUCHE E");
+  const b = box("🧽 RETOUCHE", eraser.on && eraser.layerId === l.id ? (eraser.mode === "clone" ? "TAMPON · C" : "ACTIVE · E") : "E · C");
   const r = h(`<div class="btnrow"></div>`);
   const mk = (mode, label) => {
     const bt = h(`<button class="tbtn ${eraser.on && eraser.layerId === l.id && eraser.mode === mode ? "on" : ""}" style="flex:1">${label}</button>`);
@@ -2203,7 +2210,9 @@ function eraserPanel(l) {
   };
   mk("erase", "🧽 Gommer");
   mk("restore", "🖌 Restaurer");
+  if (l.type === "image") mk("clone", "🪄 Tampon");
   b.appendChild(r);
+  if (eraser.on && eraser.mode === "clone" && eraser.layerId === l.id) b.appendChild(h(`<div class="warn" style="background:#14283a;border-color:#2c5a7a;color:#bfe3ff">${eraser.srcCard ? "✓ Source choisie — peins pour recopier. <b>Alt + clic</b> = nouvelle source." : "<b>Alt + clic</b> sur l'image pour choisir la zone à recopier, puis peins ailleurs."}</div>`));
   fRange(b, "Taille du pinceau", () => eraser.size, (v) => { eraser.size = v; updateBrushCursor(); }, 4, 260, 1, (v) => v + "px");
   fRange(b, "Douceur du bord", () => eraser.soft, (v) => (eraser.soft = v), 0, 1, 0.05, (v) => Math.round(v * 100) + "%");
   if (l.type === "video" && l.mask) {
@@ -2223,11 +2232,14 @@ function setEraser(on, l, mode = "erase") {
   eraser.mode = mode;
   eraser.layerId = eraser.on ? l.id : null;
   document.body.classList.toggle("erasing", eraser.on);
-  $("#eraseBtn")?.classList.toggle("on", eraser.on);
+  $("#eraseBtn")?.classList.toggle("on", eraser.on && eraser.mode !== "clone");
+  $("#stampBtn")?.classList.toggle("on", eraser.on && eraser.mode === "clone");
   if (eraser.on && plxPreview) setPlxPreview(false);
   updateBrushCursor();
   renderInspector();
-  if (eraser.on) toast(mode === "erase" ? "🧽 Gomme : peins sur « " + (l.name || "calque") + " »" : "🖌 Restaurer : repeins les zones effacées");
+  if (mode !== "clone") { eraser.srcCard = null; eraser.offCard = null; }
+  cloneMark.style.display = "none";
+  if (eraser.on) toast(mode === "erase" ? "🧽 Gomme : peins sur « " + (l.name || "calque") + " »" : mode === "clone" ? "🪄 Tampon : Alt + clic pour choisir la source, puis peins" : "🖌 Restaurer : repeins les zones effacées");
 }
 function imgPlacement(l, iw, ih) {
   const { w, h: hh } = l;
@@ -2280,11 +2292,27 @@ function toImgPx(l, cv, p) {
   const pl = imgPlacement(l, cv.width, cv.height);
   return { x: ((lx - pl.ox) / pl.dw) * cv.width, y: ((ly - pl.oy) / pl.dh) * cv.height, k: cv.width / pl.dw };
 }
-function dab(l, cv, q) {
+function dab(l, cv, q, qs) {
   const ctx = cv.getContext("2d");
   const r = (eraser.size / 2) * q.k;
   ctx.save();
-  if (eraser.mode === "erase") {
+  if (eraser.mode === "clone") {
+    /* tampon : copie un disque de la source (instantané du début du trait) avec bord doux */
+    if (!qs || !l._snap) { ctx.restore(); return; }
+    const d = Math.max(2, Math.ceil(r * 2));
+    const t = dab._t || (dab._t = document.createElement("canvas"));
+    t.width = t.height = d;
+    const tc = t.getContext("2d");
+    tc.clearRect(0, 0, d, d);
+    tc.drawImage(l._snap, qs.x - d / 2, qs.y - d / 2, d, d, 0, 0, d, d);
+    tc.globalCompositeOperation = "destination-in";
+    const g = tc.createRadialGradient(d / 2, d / 2, (d / 2) * (1 - eraser.soft) * 0.999, d / 2, d / 2, d / 2);
+    g.addColorStop(0, "rgba(0,0,0,1)");
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    tc.fillStyle = g;
+    tc.fillRect(0, 0, d, d);
+    ctx.drawImage(t, q.x - d / 2, q.y - d / 2);
+  } else if (eraser.mode === "erase") {
     ctx.globalCompositeOperation = "destination-out";
     const g = ctx.createRadialGradient(q.x, q.y, r * (1 - eraser.soft) * 0.999, q.x, q.y, r);
     g.addColorStop(0, "rgba(0,0,0,1)");
@@ -2325,6 +2353,9 @@ function strokePreview(l, cv) {
   const g = svgEl.querySelector(`g[data-id="${l.id}"]`);
   if (g) g.style.visibility = "hidden";
 }
+const cloneMark = document.createElement("div");
+cloneMark.className = "clone-mark";
+overlay.appendChild(cloneMark);
 const brushCur = document.createElement("div");
 brushCur.className = "brush-cur";
 overlay.appendChild(brushCur);
@@ -2334,6 +2365,13 @@ stage.addEventListener("pointermove", (e) => {
   const p = cardPt(e);
   brushCur.style.left = p.x * zoom + "px";
   brushCur.style.top = p.y * zoom + "px";
+  if (eraser.mode === "clone" && eraser.srcCard) {
+    const sp = eraser.offCard ? { x: p.x + eraser.offCard.x, y: p.y + eraser.offCard.y } : eraser.srcCard;
+    cloneMark.style.display = "block";
+    cloneMark.style.left = sp.x * zoom + "px";
+    cloneMark.style.top = sp.y * zoom + "px";
+    cloneMark.style.width = cloneMark.style.height = eraser.size * zoom + "px";
+  }
 });
 stage.addEventListener("pointerdown", async (e) => {
   if (!eraser.on || e.button !== 0) return;
@@ -2342,23 +2380,48 @@ stage.addEventListener("pointerdown", async (e) => {
   e.preventDefault();
   e.stopPropagation();
   const isVid = l.type === "video";
+  if (eraser.mode === "clone") {
+    if (isVid) return;
+    if (e.altKey) {
+      eraser.srcCard = cardPt(e);
+      eraser.offCard = null;
+      cloneMark.style.display = "block";
+      cloneMark.style.left = eraser.srcCard.x * zoom + "px";
+      cloneMark.style.top = eraser.srcCard.y * zoom + "px";
+      cloneMark.style.width = cloneMark.style.height = eraser.size * zoom + "px";
+      renderInspector();
+      toast("🪄 Source choisie — peins là où tu veux la recopier");
+      return;
+    }
+    if (!eraser.srcCard) { toast("🪄 Alt + clic d'abord sur l'image pour choisir la source"); return; }
+  }
   if (!isVid && !l.srcOrig) l.srcOrig = l.src;
   const cv = await eraseCanvases(l);
   let last = cardPt(e);
+  if (eraser.mode === "clone") {
+    if (!eraser.offCard) eraser.offCard = { x: eraser.srcCard.x - last.x, y: eraser.srcCard.y - last.y }; /* aligné : l'écart reste le même d'un trait à l'autre */
+    const sn = document.createElement("canvas");
+    sn.width = cv.width;
+    sn.height = cv.height;
+    sn.getContext("2d").drawImage(cv, 0, 0);
+    l._snap = sn;
+  }
+  const srcOf = (pt) => (eraser.mode === "clone" ? toImgPx(l, cv, { x: pt.x + eraser.offCard.x, y: pt.y + eraser.offCard.y }) : null);
   let raf = 0;
   const live = () => { raf = 0; const slot = svgEl.querySelector(`.vslot[data-vid="${l.id}"]`); if (slot) applyVideoMask(slot, cv.toDataURL("image/png")); };
-  dab(l, cv, toImgPx(l, cv, last));
+  dab(l, cv, toImgPx(l, cv, last), srcOf(last));
   if (isVid) live(); else strokePreview(l, cv);
   const mv = (ev) => {
     const p = cardPt(ev);
     const d = Math.hypot(p.x - last.x, p.y - last.y), step = Math.max(1, eraser.size / 5);
-    for (let t = step; t <= d; t += step) dab(l, cv, toImgPx(l, cv, { x: last.x + ((p.x - last.x) * t) / d, y: last.y + ((p.y - last.y) * t) / d }));
+    for (let t = step; t <= d; t += step) { const pt = { x: last.x + ((p.x - last.x) * t) / d, y: last.y + ((p.y - last.y) * t) / d }; dab(l, cv, toImgPx(l, cv, pt), srcOf(pt)); }
     if (d >= step) last = p;
     if (isVid && !raf) raf = requestAnimationFrame(live);
   };
   const up = () => {
     window.removeEventListener("pointermove", mv);
     window.removeEventListener("pointerup", up);
+    l._snap = null;
     if (isVid) l.mask = cv.toDataURL("image/png");
     else l.src = cv.toDataURL("image/webp", 0.95);
     overlay.querySelector(".erase-prev")?.remove();
@@ -2372,7 +2435,8 @@ stage.addEventListener("pointerdown", async (e) => {
 document.addEventListener("keydown", (e) => {
   if (e.target.closest && e.target.closest("input,textarea,select")) return;
   const l = selLayers()[0];
-  if (e.key.toLowerCase() === "e" && !e.ctrlKey && !e.metaKey && l && (l.type === "image" || l.type === "video") && !l.locked) { e.preventDefault(); setEraser(!(eraser.on && eraser.layerId === l.id), l, "erase"); }
+  if (e.key.toLowerCase() === "e" && !e.ctrlKey && !e.metaKey && l && (l.type === "image" || l.type === "video") && !l.locked) { e.preventDefault(); setEraser(!(eraser.on && eraser.layerId === l.id && eraser.mode === "erase"), l, "erase"); }
+  if (e.key.toLowerCase() === "c" && !e.ctrlKey && !e.metaKey && l && l.type === "image" && !l.locked) { e.preventDefault(); e.stopPropagation(); setEraser(!(eraser.on && eraser.layerId === l.id && eraser.mode === "clone"), l, "clone"); }
   if (!eraser.on) return;
   if (e.key === "[") { eraser.size = Math.max(4, Math.round(eraser.size / 1.2)); updateBrushCursor(); renderInspector(); }
   if (e.key === "]") { eraser.size = Math.min(260, Math.round(eraser.size * 1.2)); updateBrushCursor(); renderInspector(); }
