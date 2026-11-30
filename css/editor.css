@@ -302,3 +302,7 @@ body.plx-on .overlay .selbox, body.plx-on .overlay .minibar, body.plx-on .overla
 .drop-hint.shift b::after { content: " → remplacer l'illustration"; }
 .stage.dropping .drop-hint { display: flex; }
 .stage { position: relative; }
+
+.layer-list .lb.pin { opacity: 0.22; filter: grayscale(1); }
+.layer-list li:hover .lb.pin { opacity: 0.6; }
+.layer-list .lb.pin.act { opacity: 1; filter: none; }

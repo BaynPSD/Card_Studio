@@ -130,6 +130,9 @@ function hpIconMarkup(l, x, y, d, idp) {
   return `<svg x="${r2(x)}" y="${r2(y)}" width="${r2(d)}" height="${r2(d)}" viewBox="0 0 100 100" overflow="visible">${ring}${inner}</svg>`;
 }
 
+/* profondeur effective : un calque épinglé 📌 reste fixe (la parallaxe ne le touche pas), sa profondeur est gardée */
+const effDepth = (l) => (l.plxLock ? 0 : l.depth || 0);
+
 /* ================= rendu SVG ================= */
 function gradVec(a) {
   const r = (a * Math.PI) / 180;
@@ -254,7 +257,7 @@ function renderLayer(l, idp, defs) {
   const op = l.opacity !== 1 ? ` opacity="${l.opacity}"` : "";
   const pe = l.locked ? ` pointer-events="none"` : "";
   const g = `<g data-id="${l.id}"${tr}${op}${pe}>${body}</g>`;
-  return l.depth ? `<g class="plx" data-d="${l.depth}">${g}</g>` : g;
+  return effDepth(l) ? `<g class="plx" data-d="${effDepth(l)}">${g}</g>` : g;
 }
 
 function renderSVG(p, idp) {
@@ -739,10 +742,17 @@ function renderLayersPanel() {
     li.className = (sel.includes(l.id) ? "on " : "") + (l.hidden ? "hidden-l" : "");
     li.innerHTML = `<span class="ico">${TYPE_ICON[l.type] || "•"}</span><span class="nm">${esc(l.name || TYPE_LABEL[l.type])}</span>` +
       `<button class="lb ren" title="Renommer" aria-label="Renommer">✏</button>` +
+      `<button class="lb pin ${l.plxLock ? "act" : ""}" title="${l.plxLock ? "Épinglé : la parallaxe ne bouge pas ce calque (clic = libérer)" : "Épingler : fixe dans l'illustration, la parallaxe ne le bouge pas"}" aria-label="Épingler (parallaxe)">📌</button>` +
       `<button class="lb eye" title="Afficher / masquer" aria-label="Afficher ou masquer">${l.hidden ? "◌" : "👁"}</button>` +
       `<button class="lb lock ${l.locked ? "act" : ""}" title="${l.locked ? "Déverrouiller" : "Verrouiller"}" aria-label="Verrouiller">${l.locked ? "🔒" : "🔓"}</button>`;
     li.addEventListener("click", (e) => {
       if (e.target.closest(".ren")) { renameLayer(l.id); return; }
+      if (e.target.closest(".pin")) {
+        l.plxLock = !l.plxLock;
+        renderCanvas(); renderLayersPanel(); renderInspector(); commit();
+        toast(l.plxLock ? "📌 Épinglé : ce calque ne bouge plus avec la parallaxe" : "Libéré : profondeur " + (l.depth || 0));
+        return;
+      }
       if (e.target.closest(".eye")) { l.hidden = !l.hidden; renderCanvas(); renderLayersPanel(); commit(); return; }
       if (e.target.closest(".lock")) { l.locked = !l.locked; renderCanvas(); renderLayersPanel(); renderInspector(); commit(); return; }
       if (e.target.tagName === "INPUT") return;
@@ -1089,7 +1099,7 @@ function renderInspector() {
     g.appendChild(po);
   }
   const frameL = roleLayer("frame");
-  if (frameL && !frameL.hidden && (l.depth || 0) > 0 && !l.bleed && project.layers.indexOf(l) < project.layers.indexOf(frameL)) {
+  if (frameL && !frameL.hidden && effDepth(l) > 0 && !l.bleed && project.layers.indexOf(l) < project.layers.indexOf(frameL)) {
     const w = h(`<div class="warn">⚠ Profondeur « avant » mais calque <b>sous le cadre</b> : en holo il restera derrière le bord de carte.<button class="tbtn">⤒ Passer devant le cadre</button></div>`);
     w.querySelector("button").onclick = () => {
       project.layers = project.layers.filter((x) => x !== l);
@@ -1100,7 +1110,8 @@ function renderInspector() {
     };
     g.appendChild(w);
   }
-  fRange(g, "🧿 Profondeur parallaxe (← arrière · avant →)", () => l.depth || 0, (v) => { const was = (l.depth || 0) > 0; l.depth = v; if (was !== v > 0) setTimeout(renderInspector, 0); }, -100, 100, 1, (v) => (v === 0 ? "fixe" : v > 0 ? "avant +" + v : "arrière " + v));
+  fToggle(g, "📌 Épinglé (la parallaxe ne bouge pas ce calque)", () => l.plxLock, (v) => { l.plxLock = v; renderLayersPanel(); setTimeout(renderInspector, 0); });
+  if (!l.plxLock) fRange(g, "🧿 Profondeur parallaxe (← arrière · avant →)", () => l.depth || 0, (v) => { const was = (l.depth || 0) > 0; l.depth = v; if (was !== v > 0) setTimeout(renderInspector, 0); }, -100, 100, 1, (v) => (v === 0 ? "fixe" : v > 0 ? "avant +" + v : "arrière " + v));
   g.appendChild(actionsRow());
 }
 function actionsRow() {
@@ -1639,7 +1650,7 @@ function depthGroups() {
   const groups = [];
   for (const l of project.layers) {
     if (l.hidden) continue;
-    const d = l.depth || 0;
+    const d = effDepth(l);
     const b = !!l.bleed;
     const last = groups[groups.length - 1];
     if (last && last.depth === d && last.bleed === b) last.layers.push(l);
@@ -1902,7 +1913,7 @@ stage.addEventListener("pointerleave", () => plxPreview && plxApply(0, 0));
 const _renderCanvasPlx = renderCanvas;
 renderCanvas = function () { _renderCanvasPlx(); if (!plxPreview) wrap.style.transform = ""; };
 
-function plxEligible(l) { return !l.hidden && !l.locked && !["frame", "logo", "bg", "fade"].includes(l.role) && (l.type === "image" || l.type === "svg" || l.type === "rect" || l.type === "ellipse"); }
+function plxEligible(l) { return !l.hidden && !l.locked && !l.plxLock && !["frame", "logo", "bg", "fade"].includes(l.role) && (l.type === "image" || l.type === "svg" || l.type === "rect" || l.type === "ellipse"); }
 /* 3 plans : sous le cadre = de -80 (fond) jusqu'à 0 (le plus en avant reste FIXE avec le cadre) ;
    au-dessus du cadre = positif (+30 … +80, effet « sort de la carte ») */
 function spreadDepths() {
