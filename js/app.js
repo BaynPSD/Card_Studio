@@ -2164,7 +2164,7 @@ function setParallaxStack(layers, amount = 1) {
   const front = document.getElementById("front");
   front.querySelectorAll(".card__stack").forEach((st) => { st.querySelectorAll("video").forEach((v) => v.pause()); st.querySelectorAll("div").forEach((d) => d._url && URL.revokeObjectURL(d._url)); st.remove(); });
   let stack;
-  card.classList.remove("plx-stack");
+  card.classList.remove("plx-stack", "plx-still");
   holoPlx = layers && layers.length ? { layers, amount } : null;
   if (!layers || !layers.length) return;
   stack = document.createElement("div");
@@ -2206,6 +2206,7 @@ function setParallaxStack(layers, amount = 1) {
       v.style.opacity = L.opacity ?? 1;
       if (L.mask) { for (const k of ["mask-image", "-webkit-mask-image"]) v.style.setProperty(k, `url("${L.mask}")`); for (const k of ["mask-size", "-webkit-mask-size"]) v.style.setProperty(k, "100% 100%"); for (const k of ["mask-repeat", "-webkit-mask-repeat"]) v.style.setProperty(k, "no-repeat"); }
       v.addEventListener("loadedmetadata", () => { v.playbackRate = L.speed || 1; v.play().catch(() => {}); });
+      v.addEventListener("pause", () => { if (v.isConnected && !document.hidden) setTimeout(() => v.isConnected && v.play().catch(() => {}), 60); });
       d.appendChild(v);
       d.classList.add("plx-vwrap");
     } else {
@@ -2225,7 +2226,8 @@ function setParallaxStack(layers, amount = 1) {
   if (box) { box.closest("label").hidden = false; box.checked = true; }
 }
 const plxStackBox = document.getElementById("plxStackBox");
-if (plxStackBox) plxStackBox.addEventListener("input", () => card.classList.toggle("plx-stack", plxStackBox.checked && !!document.querySelector(".card__stack")));
+/* décoché = plans figés (pas de décalage) mais toujours affichés : les calques vidéo restent animés */
+if (plxStackBox) plxStackBox.addEventListener("input", () => card.classList.toggle("plx-still", !plxStackBox.checked));
 /* une nouvelle carte uploadée à la main remplace les plans */
 document.querySelectorAll('.slot[data-slot="card"] input[type=file]').forEach((i) => i.addEventListener("change", () => { setParallaxStack(null); setCmShape(false); const b = document.getElementById("plxStackBox"); if (b) b.closest("label").hidden = true; }));
 
@@ -2618,7 +2620,7 @@ async function holoRestore() {
     if (!fromEd && st.plx && st.plx.layers) {
       setParallaxStack(st.plx.layers, st.plx.amount);
       const b = document.getElementById("plxStackBox");
-      if (b && st.controls && st.controls.plxStackBox === false) { b.checked = false; card.classList.remove("plx-stack"); }
+      if (b && st.controls && st.controls.plxStackBox === false) { b.checked = false; card.classList.add("plx-still"); }
     }
   }
   holoReady = true;
@@ -2734,3 +2736,9 @@ if (document.body.classList.contains("no-studio")) {
     msg.textContent = "✓ Vidéo téléchargée (" + ext.toUpperCase() + ")" + (cropped ? "" : " — recadrage non pris en charge ici : tout l'onglet a été filmé.");
   });
 })();
+
+/* 🎬 les calques vidéo ne doivent jamais rester figés (retour d'onglet, autoplay bloqué…) */
+const kickVideos = () => document.querySelectorAll(".card__stack video").forEach((v) => { if (v.paused) v.play().catch(() => {}); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) kickVideos(); });
+window.addEventListener("pageshow", kickVideos);
+document.addEventListener("pointerdown", kickVideos, { capture: true });

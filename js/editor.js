@@ -1843,8 +1843,9 @@ async function sendToHolo() {
       for (const g of groups) {
         if (g.video) {
           const l = g.layers[0];
-          const blob = await idbGetE("vid:" + l.videoId);
-          if (!blob) continue;
+          let blob = await idbGetE("vid:" + l.videoId);
+          if (!blob) { const v = videoEls.get(l.id); if (v && v.src) { try { blob = await (await fetch(v.src)).blob(); } catch (e) {} } }
+          if (!blob) { toast("⚠ Vidéo « " + (l.name || "") + " » introuvable — redépose-la dans le Card maker", 5000); continue; }
           pack.layers.push({ video: blob, depth: g.depth, bleed: g.bleed ? { x: BLEED.x / CARD_W, y: BLEED.y / CARD_H } : null,
             rect: { x: l.x / CARD_W, y: l.y / CARD_H, w: l.w / CARD_W, h: l.h / CARD_H }, rot: l.rot || 0, opacity: l.opacity ?? 1,
             fit: l.fit || "cover", alignX: l.alignX || "xMid", alignY: l.alignY || "YMid", loop: l.loop !== false, speed: l.speed || 1, mask: l.mask || null, blend: l.blend || "normal" });
@@ -2295,7 +2296,7 @@ function spreadDepths() {
 }function importParallaxLayers() {
   const i = document.createElement("input");
   i.type = "file";
-  i.accept = "image/*";
+  i.accept = "image/*,video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v";
   i.multiple = true;
   i.onchange = async () => {
     let files = [...i.files];
@@ -2311,6 +2312,12 @@ function spreadDepths() {
     if (at < 0) at = project.layers.length;
     const added = [];
     for (const f of files) {
+      if (f.type.startsWith("video/") || /\.(mp4|webm|mov|m4v|ogv)$/i.test(f.name)) {
+        const vl = await layerFromFile(f, at + added.length);
+        project.layers.splice(at + added.length, 0, vl);
+        added.push(vl);
+        continue;
+      }
       const src = await fileToDataURL(f, 1500);
       const im = new Image();
       await new Promise((r) => { im.onload = r; im.onerror = r; im.src = src; });

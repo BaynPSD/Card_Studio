@@ -7677,3 +7677,6 @@ Shine & Glare Effects
 /* 🎬 plans vidéo du Card maker */
 .card.plx-stack .card__stack > div.plx-vwrap { overflow: visible; }
 .card.plx-stack .card__stack video.plx-video { display: block; pointer-events: none; transform-origin: center; }
+
+/* parallaxe multicouche coupée : plans immobiles, mais vidéos toujours visibles et animées */
+.card.plx-stack.plx-still .card__stack > div { transform: scale(var(--s, 1)) !important; }
