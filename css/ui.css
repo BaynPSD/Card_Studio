@@ -853,3 +853,13 @@ body.no-studio .tab[data-tab="studio"] { display: none !important; }
 .stage.scene .drop-overlay { color: #1d2550; }
 /* pas de reflet pendant le zoom plein écran (carte cliquée) */
 .stage.scene #card.active { -webkit-box-reflect: unset; }
+
+/* 🎥 enregistrement */
+.rec-box { border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 12px; padding: 10px 12px; margin: 8px 0 12px; background: rgba(255, 255, 255, 0.03); }
+.rec-box > b { display: block; margin-bottom: 6px; }
+.rec-row { display: flex; gap: 8px; margin-bottom: 8px; }
+.rec-row label { flex: 1; display: flex; flex-direction: column; gap: 3px; font-size: 0.72rem; color: #c6cfe4; }
+.rec-row select { width: 100%; }
+#recBtn { width: 100%; }
+body.recording, body.recording * { cursor: none !important; }
+body.recording .stage-hint, body.recording .drop-overlay { display: none !important; }

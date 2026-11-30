@@ -1863,6 +1863,166 @@ async function sendToHolo() {
   } catch (e) { exportErr(e); toast("⚠ Aperçu holo impossible ici (ouvre le site en ligne)"); }
 }
 $("#expHolo").onclick = sendToHolo;
+
+/* ================= 🎥 EXPORT VIDÉO DE LA PARALLAXE =================
+   Chaque plan (groupe de calques de même profondeur) est pré-rendu une fois en image nette,
+   puis composé image par image sur un canvas (décalage de parallaxe, décor, reflet) et encodé
+   par MediaRecorder (MP4 H.264 si le navigateur sait, sinon WebM) à haut débit. Aucun curseur. */
+function pickVideoMime() {
+  const c = ["video/mp4;codecs=avc1.640034", "video/mp4;codecs=avc1.4d0034", "video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
+  return c.find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || "";
+}
+function cardPath(ctx, x, y, w, hh) {
+  const k = w / CARD_W, ky = hh / CARD_H;
+  ctx.beginPath();
+  ctx.moveTo(x + 55 * k, y);
+  ctx.lineTo(x + w - 55 * k, y);
+  ctx.ellipse(x + w - 55 * k, y + 58 * ky, 55 * k, 58 * ky, 0, -Math.PI / 2, 0);
+  ctx.lineTo(x + w, y + hh - 46 * ky);
+  ctx.ellipse(x + w - 48 * k, y + hh - 46 * ky, 48 * k, 46 * ky, 0, 0, Math.PI / 2);
+  ctx.lineTo(x + 48 * k, y + hh);
+  ctx.ellipse(x + 48 * k, y + hh - 46 * ky, 48 * k, 46 * ky, 0, Math.PI / 2, Math.PI);
+  ctx.lineTo(x, y + 58 * ky);
+  ctx.ellipse(x + 55 * k, y + 58 * ky, 55 * k, 58 * ky, 0, Math.PI, Math.PI * 1.5);
+  ctx.closePath();
+}
+async function blobToBitmap(b) { return createImageBitmap(b); }
+async function exportParallaxVideo() {
+  const msg = $("#expMsg");
+  const mime = pickVideoMime();
+  if (!mime) { msg.textContent = "⚠ Ce navigateur ne sait pas enregistrer de vidéo — utilise Chrome ou Edge."; return; }
+  const bgMode = $("#vidBg").value, dur = +$("#vidDur").value, fps = +$("#vidFps").value, q = +$("#vidQ").value;
+  /* taille de sortie (paire, pour l'encodeur) */
+  const even = (n) => Math.round(n / 2) * 2;
+  let W, H, cardW;
+  if (bgMode === "card") { H = even(q * 1.39); W = even(H * 0.72); cardW = W * 0.86; }
+  else { H = even(q * 1.094); W = even(H * 0.9137); cardW = W * 0.559; }
+  const cardH = cardW * (CARD_H / CARD_W);
+  const cx0 = (W - cardW) / 2, cy0 = bgMode === "card" ? (H - cardH) / 2 : H * 0.086;
+  const scale = cardW / CARD_W;
+  msg.textContent = "Préparation des plans…";
+  try {
+    /* 1) plans pré-rendus */
+    const plans = [];
+    for (const g of depthGroups()) {
+      if (g.video) { plans.push({ video: g.layers[0], depth: g.depth, bleed: g.bleed, blend: g.blend }); continue; }
+      const sub = Object.assign({}, project, { layers: g.blend ? g.layers.map((x) => Object.assign({}, x, { blend: "normal" })) : g.layers, finish: { grain: 0 } });
+      const r = await renderPNG(Math.max(1, scale * 1.15), "image/png", undefined, sub, g.bleed);
+      plans.push({ bmp: await blobToBitmap(r.blob), depth: g.depth, bleed: g.bleed, blend: g.blend });
+    }
+    const bgImg = bgMode === "gallery" ? await loadImg("img/scene/gallery.svg") : null;
+    /* 2) canvas + enregistreur */
+    const cv = document.createElement("canvas");
+    cv.width = W; cv.height = H;
+    const ctx = cv.getContext("2d");
+    const cc = document.createElement("canvas"); /* la carte seule (avec marge pour les pop-out) */
+    const mxp = BLEED.x * scale, myp = BLEED.y * scale;
+    cc.width = Math.ceil(cardW + 2 * mxp); cc.height = Math.ceil(cardH + 2 * myp);
+    const c2 = cc.getContext("2d");
+    const amt = (project.plxAmount ?? 1) * PLX_MAX * scale;
+    const drawCard = (nx, ny) => {
+      c2.clearRect(0, 0, cc.width, cc.height);
+      for (const P of plans) {
+        const d = (P.depth || 0) / 100;
+        const tx = nx * d * amt, ty = ny * d * amt;
+        const sc = P.bleed ? 1 : 1 + (2 * Math.abs(d) * amt) / cardW + 0.004 * Math.abs(d);
+        c2.save();
+        if (!P.bleed) { cardPath(c2, mxp, myp, cardW, cardH); c2.clip(); }
+        c2.globalCompositeOperation = P.blend && P.blend !== "normal" ? P.blend : "source-over";
+        c2.translate(mxp + cardW / 2 + tx, myp + cardH / 2 + ty);
+        c2.scale(sc, sc);
+        if (P.bmp) {
+          const bw = P.bleed ? cardW + 2 * mxp : cardW, bh = P.bleed ? cardH + 2 * myp : cardH;
+          c2.drawImage(P.bmp, -bw / 2, -bh / 2, bw, bh);
+        } else if (P.video) {
+          const l = P.video, v = videoEls.get(l.id);
+          if (v && v.videoWidth) {
+            c2.translate(-cardW / 2 + (l.x + l.w / 2) * scale, -cardH / 2 + (l.y + l.h / 2) * scale);
+            if (l.rot) c2.rotate((l.rot * Math.PI) / 180);
+            c2.globalAlpha = l.opacity ?? 1;
+            const lw = l.w * scale, lh = l.h * scale;
+            const t = document.createElement("canvas");
+            t.width = Math.max(2, Math.round(lw)); t.height = Math.max(2, Math.round(lh));
+            const tc = t.getContext("2d");
+            const pl = imgPlacement({ w: t.width, h: t.height, fit: l.fit || "cover", alignX: l.alignX, alignY: l.alignY }, v.videoWidth, v.videoHeight);
+            tc.drawImage(v, pl.ox, pl.oy, pl.dw, pl.dh);
+            if (l._mcv) { tc.globalCompositeOperation = "destination-in"; tc.drawImage(l._mcv, 0, 0, t.width, t.height); }
+            else if (l._maskImg) { tc.globalCompositeOperation = "destination-in"; tc.drawImage(l._maskImg, 0, 0, t.width, t.height); }
+            c2.drawImage(t, -lw / 2, -lh / 2, lw, lh);
+          }
+        }
+        c2.restore();
+      }
+    };
+    for (const P of plans) if (P.video && P.video.mask && !P.video._mcv) P.video._maskImg = await loadImg(P.video.mask);
+    for (const P of plans) if (P.video) { const v = videoEls.get(P.video.id); if (v) { v.currentTime = 0; v.play().catch(() => {}); } }
+    const refl = document.createElement("canvas");
+    refl.width = cc.width; refl.height = cc.height;
+    const rc = refl.getContext("2d");
+    const frame = (t) => {
+      const a = (t / dur) * Math.PI * 2;
+      const nx = Math.sin(a), ny = Math.sin(2 * a) * 0.55; /* « 8 » : boucle parfaite */
+      drawCard(nx, ny);
+      ctx.save();
+      if (bgImg) {
+        const s2 = Math.max(W / bgImg.width, H / bgImg.height);
+        ctx.drawImage(bgImg, (W - bgImg.width * s2) / 2, (H - bgImg.height * s2) / 2, bgImg.width * s2, bgImg.height * s2);
+      } else {
+        const g = ctx.createRadialGradient(W / 2, H * 0.45, 0, W / 2, H * 0.45, H * 0.8);
+        g.addColorStop(0, "#1b2140"); g.addColorStop(1, "#06070d");
+        ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      }
+      const bob = bgMode === "card" ? 0 : Math.sin(a * 2) * H * 0.004; /* lévitation légère */
+      if (bgMode === "gallery") {
+        /* reflet au sol : carte retournée, fondue vers le bas */
+        const gap = cardH * 0.042;
+        rc.clearRect(0, 0, refl.width, refl.height);
+        rc.globalCompositeOperation = "source-over";
+        rc.save(); rc.translate(0, refl.height); rc.scale(1, -1); rc.drawImage(cc, 0, 0); rc.restore();
+        rc.globalCompositeOperation = "destination-in";
+        const gr = rc.createLinearGradient(0, myp, 0, myp + cardH);
+        gr.addColorStop(0, "rgba(0,0,0,.7)"); gr.addColorStop(0.14, "rgba(0,0,0,.5)"); gr.addColorStop(0.38, "rgba(0,0,0,.14)"); gr.addColorStop(0.62, "rgba(0,0,0,0)");
+        rc.fillStyle = gr; rc.fillRect(0, 0, refl.width, refl.height);
+        ctx.drawImage(refl, cx0 - mxp, cy0 + cardH + gap - myp - bob);
+        /* ombre de contact */
+        const sh = ctx.createRadialGradient(W / 2, cy0 + cardH + gap * 0.6, 0, W / 2, cy0 + cardH + gap * 0.6, cardW * 0.48);
+        sh.addColorStop(0, "rgba(40,50,90,.22)"); sh.addColorStop(1, "rgba(40,50,90,0)");
+        ctx.fillStyle = sh; ctx.fillRect(0, cy0 + cardH - gap, W, gap * 3);
+        ctx.shadowColor = "rgba(20,30,70,.4)"; ctx.shadowBlur = cardW * 0.05; ctx.shadowOffsetY = cardW * 0.02;
+      } else if (bgMode === "dark") { ctx.shadowColor = "rgba(0,0,0,.6)"; ctx.shadowBlur = cardW * 0.06; ctx.shadowOffsetY = cardW * 0.025; }
+      ctx.drawImage(cc, cx0 - mxp, cy0 - myp + bob);
+      ctx.restore();
+    };
+    frame(0);
+    const stream = cv.captureStream(fps);
+    const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: q >= 2160 ? 45e6 : q >= 1440 ? 24e6 : 14e6 });
+    const chunks = [];
+    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    const done = new Promise((r) => (rec.onstop = r));
+    rec.start(250);
+    const t0 = performance.now();
+    await new Promise((res) => {
+      const loop = () => {
+        const t = (performance.now() - t0) / 1000;
+        if (t >= dur) return res();
+        frame(t);
+        msg.textContent = `⏺ Enregistrement… ${Math.ceil(dur - t)} s`;
+        requestAnimationFrame(loop);
+      };
+      requestAnimationFrame(loop);
+    });
+    frame(dur);
+    await new Promise((r) => setTimeout(r, 120));
+    rec.stop();
+    await done;
+    stream.getTracks().forEach((tr) => tr.stop());
+    const ext = mime.includes("mp4") ? "mp4" : "webm";
+    download(new Blob(chunks, { type: mime.split(";")[0] }), fileBase() + "-parallaxe." + ext);
+    msg.textContent = `✓ Vidéo ${W}×${H} téléchargée (${ext.toUpperCase()})` + (ext === "webm" ? " — ton navigateur n'enregistre pas en MP4 : Chrome / Edge récents le font." : "");
+    plans.forEach((P) => P.bmp && P.bmp.close && P.bmp.close());
+  } catch (e) { exportErr(e); }
+}
+$("#expVideo").onclick = exportParallaxVideo;
 $("#holoBtn").onclick = sendToHolo;
 $("#plxBtn").onclick = () => { setPlxPreview(true); renderInspector(); };
 $("#studioModeBtn").onclick = () => { setPlxPreview(false); renderInspector(); };

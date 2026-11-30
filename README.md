@@ -65,3 +65,9 @@ licenses/             licences GPL-3.0 des projets d'origine
   et [simeydotme/pokemon-cards-151](https://github.com/simeydotme/pokemon-cards-151) (GPL-3.0),
   embarqués via [fyk0620/ribi-holo](https://github.com/fyk0620/ribi-holo) (GPL-3.0).
 - Textures (`img/foils/`, `img/card*.webp`) : ribi-holo. Voir `licenses/`.
+
+
+## 🎥 Vidéo de l'effet (enregistrement sans curseur)
+- **Card maker → Exporter → « 🎥 Vidéo de l'effet parallaxe »** : décor (galerie blanche + reflet, fond sombre, ou carte seule), durée 4–12 s, 1080p / 1440p / 4K, 30 ou 60 i/s. La carte suit un mouvement en « 8 » qui boucle parfaitement ; les calques vidéo restent animés. Rendu image par image, donc jamais de souris. Fichier MP4 (H.264) sur Chrome/Edge, sinon WebM.
+- **Carte holo → « 🎥 Enregistrer une vidéo »** : filme le vrai rendu holo 3D (reflets, brillance, parallaxe, décor, reflet au sol). Choisir « cet onglet » dans la fenêtre de partage de Chrome/Edge : seule la scène est filmée, le curseur est masqué et la carte bouge toute seule (huit, balayage ou cercle).
+- La vidéo exportée peut être redéposée dans le Card maker comme calque vidéo.

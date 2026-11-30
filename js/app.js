@@ -2645,3 +2645,92 @@ if (document.body.classList.contains("no-studio")) {
   box.addEventListener("change", apply);
   apply();
 })();
+
+/* ==========================================================================================
+   🎥 Enregistrement vidéo de la Carte holo (vrai rendu 3D + holo + décor + reflet)
+   Capture de l'onglet (getDisplayMedia, « cet onglet »), recadrée sur la scène (Region Capture),
+   carte animée automatiquement (boucle parfaite), curseur masqué, MP4 H.264 si possible.
+   ========================================================================================== */
+(function recorder() {
+  const btn = document.getElementById("recBtn");
+  if (!btn) return;
+  const msg = document.getElementById("recMsg");
+  const pickMime = () => ["video/mp4;codecs=avc1.640034", "video/mp4;codecs=avc1.4d0034", "video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm"].find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || "";
+  let busy = false;
+  btn.addEventListener("click", async () => {
+    if (busy) return;
+    const mime = pickMime();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia || !mime) { msg.textContent = "⚠ Ce navigateur ne sait pas filmer l'onglet — utilise Chrome ou Edge."; return; }
+    const dur = +document.getElementById("recDur").value, fps = +document.getElementById("recFps").value, move = document.getElementById("recMove").value;
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: fps, max: fps }, width: { ideal: 3840 }, height: { ideal: 2160 }, displaySurface: "browser", cursor: "never" },
+        audio: false, preferCurrentTab: true, selfBrowserSurface: "include", surfaceSwitching: "exclude", monitorTypeSurfaces: "exclude",
+      });
+    } catch (e) { msg.textContent = "Enregistrement annulé."; return; }
+    busy = true;
+    btn.disabled = true;
+    const track = stream.getVideoTracks()[0];
+    const st = document.getElementById("stage");
+    let cropped = false;
+    try {
+      if (window.RestrictionTarget && track.restrictTo) { await track.restrictTo(await RestrictionTarget.fromElement(st)); cropped = true; }
+      else if (window.CropTarget && track.cropTo) { await track.cropTo(await CropTarget.fromElement(st)); cropped = true; }
+    } catch (e) { console.warn("recadrage", e); }
+    document.body.classList.add("recording");
+    endShowcase();
+    interacting = true;
+    card.classList.add("interacting");
+    await new Promise((r) => setTimeout(r, 700)); /* la capture démarre, les ressorts se posent */
+    const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 30e6 });
+    const chunks = [];
+    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    const stopped = new Promise((r) => (rec.onstop = r));
+    const amp = settings.rotMax;
+    const pose = (t) => {
+      const a = (t / dur) * Math.PI * 2;
+      let rx, ry;
+      if (move === "sweep") { rx = Math.sin(a) * amp; ry = Math.sin(a) * amp * 0.15; }
+      else if (move === "orbit") { rx = Math.cos(a) * amp; ry = Math.sin(a) * amp * 0.7; }
+      else { rx = Math.sin(a) * amp; ry = Math.sin(2 * a) * amp * 0.55; }
+      const px = clamp(50 - rx * 3.5, 0, 100), py = clamp(50 + ry * 3.5, 0, 100);
+      const soft = { stiffness: 0.09, damping: 0.6 };
+      springRotate.set({ x: rx, y: ry }, soft);
+      springGlare.set({ x: px, y: py, o: 1 }, soft);
+      springBackground.set({ x: adjust(px, 0, 100, 37, 63), y: adjust(py, 0, 100, 33, 67) }, soft);
+    };
+    /* un tour « à blanc » pour que la boucle démarre déjà en mouvement */
+    const warm = performance.now();
+    await new Promise((res) => { const w = () => { const t = (performance.now() - warm) / 1000; pose(t - 0.6 + dur); if (t < 0.6) requestAnimationFrame(w); else res(); }; w(); });
+    rec.start(250);
+    const t0 = performance.now();
+    await new Promise((res) => {
+      const loop = () => {
+        const t = (performance.now() - t0) / 1000;
+        if (t >= dur || track.readyState === "ended") return res();
+        pose(t);
+        msg.textContent = `⏺ Enregistrement… ${Math.ceil(dur - t)} s`;
+        requestAnimationFrame(loop);
+      };
+      loop();
+    });
+    rec.stop();
+    await stopped;
+    stream.getTracks().forEach((t) => t.stop());
+    document.body.classList.remove("recording");
+    interacting = false;
+    card.classList.remove("interacting");
+    interactEnd();
+    btn.disabled = false;
+    busy = false;
+    if (!chunks.length) { msg.textContent = "⚠ Aucune image reçue de la capture — réessaie en choisissant bien « cet onglet » (Chrome / Edge)."; return; }
+    const ext = mime.includes("mp4") ? "mp4" : "webm";
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(chunks, { type: mime.split(";")[0] }));
+    a.download = "carte-holo." + ext;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    msg.textContent = "✓ Vidéo téléchargée (" + ext.toUpperCase() + ")" + (cropped ? "" : " — recadrage non pris en charge ici : tout l'onglet a été filmé.");
+  });
+})();

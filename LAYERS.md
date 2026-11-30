@@ -294,3 +294,9 @@ L'ancien Studio (onglet de `index.html`) reste intact ; `index.html` a un lien v
 - **Fusion** (calques image et vidéo) : `blend` = normal / screen (noir → transparent) / multiply (blanc → transparent) / lighten / overlay → `mix-blend-mode` sur le calque ; en holo, un calque en fusion est un plan à part avec la même fusion.
 - Mode **🛠 Studio / 🧿 Parallaxe** (sélecteur à gauche de « Voir en holo », touches S / P) : Studio = carte plate et immobile, aucun déplacement ni inclinaison, calques exactement à leur place (sélection et poignées visibles) ; Parallaxe = aperçu de l'effet. Mode gardé entre les visites.
 - 🪄 **Tampon de duplication** (calques image, bouton « 🪄 Tampon » dans la barre du haut, bloc RETOUCHE, touche C) : Alt + clic = source (repère pointillé turquoise qui suit le pinceau), trait = copie depuis un instantané pris au début du trait, bord doux, mode « aligné » (l'écart source / pinceau est gardé d'un trait à l'autre jusqu'au prochain Alt + clic). Même pipeline que la gomme (canvas image, 1 trait = 1 Ctrl+Z, original gardé).
+
+
+## 🎥 Vidéo de l'effet (enregistrement sans curseur)
+- **Card maker → Exporter → « 🎥 Vidéo de l'effet parallaxe »** : décor (galerie blanche + reflet, fond sombre, ou carte seule), durée 4–12 s, 1080p / 1440p / 4K, 30 ou 60 i/s. La carte suit un mouvement en « 8 » qui boucle parfaitement ; les calques vidéo restent animés. Rendu image par image, donc jamais de souris. Fichier MP4 (H.264) sur Chrome/Edge, sinon WebM.
+- **Carte holo → « 🎥 Enregistrer une vidéo »** : filme le vrai rendu holo 3D (reflets, brillance, parallaxe, décor, reflet au sol). Choisir « cet onglet » dans la fenêtre de partage de Chrome/Edge : seule la scène est filmée, le curseur est masqué et la carte bouge toute seule (huit, balayage ou cercle).
+- La vidéo exportée peut être redéposée dans le Card maker comme calque vidéo.

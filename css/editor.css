@@ -354,3 +354,12 @@ body.erasing .overlay .selbox .h, body.erasing .overlay .minibar { display: none
 .clone-mark::before { width: 10px; height: 1.5px; }
 .clone-mark::after { width: 1.5px; height: 10px; }
 body:not(.erasing) .clone-mark { display: none !important; }
+
+/* 🎥 export vidéo */
+.exp-video { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px 4px; margin-bottom: 9px; background: var(--panel); }
+.exp-video > b { display: block; margin-bottom: 8px; font-size: 13.5px; }
+.exp-video .row { display: flex; gap: 10px; margin-bottom: 8px; }
+.exp-video label { flex: 1; display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--muted); }
+.exp-video select { background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; color: var(--text); }
+.exp-video .exp-opt { margin-top: 4px; background: #262a4a; border-color: var(--sel); }
+.modal-card { max-height: 92vh; overflow-y: auto; }
