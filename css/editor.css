@@ -320,3 +320,17 @@ body.plx-on .overlay .selbox, body.plx-on .overlay .minibar, body.plx-on .overla
 .ctab .ct-x:hover { background: #3a2030; color: #ff8aa0; }
 .ctab-add { flex: none; width: 28px; height: 28px; background: var(--panel); border: 1px dashed var(--line2); border-radius: 8px; color: var(--muted); font-size: 15px; }
 .ctab-add:hover { color: var(--text); border-color: var(--accent); }
+
+/* 🧿 parallaxe par calque */
+.layer-list .lb.pin { opacity: 0.45; filter: none; }
+.layer-list .lb.pin.act { opacity: 1; }
+.layer-list .lb.pin.off { opacity: 0.35; filter: grayscale(1); position: relative; }
+.layer-list .lb.pin.off::after { content: ""; position: absolute; left: 1px; right: 1px; top: 50%; height: 2px; background: #ff7a8a; transform: rotate(-40deg); border-radius: 2px; }
+/* 🧽 gomme */
+.brush-cur { display: none; position: absolute; border: 1.5px solid #fff; box-shadow: 0 0 0 1px #000a, inset 0 0 0 1px #000a; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; z-index: 8; }
+.brush-cur.restore { border-color: #5af0d2; }
+body.erasing .brush-cur { display: block; }
+body.erasing #cardSvg, body.erasing .stage { cursor: none; }
+body.erasing .overlay .selbox .h, body.erasing .overlay .minibar { display: none; }
+.erase-prev { position: absolute; overflow: hidden; pointer-events: none; transform-origin: center; z-index: 4; }
+.erase-prev canvas { position: absolute; }

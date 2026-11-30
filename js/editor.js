@@ -306,13 +306,15 @@ function commit() {
   if (hist[hIndex] === s) return;
   hist = hist.slice(0, hIndex + 1);
   hist.push(s);
-  if (hist.length > 120) hist.shift();
+  const cap = s.length > 4e6 ? 25 : s.length > 1e6 ? 60 : 120;
+  while (hist.length > cap) hist.shift();
   hIndex = hist.length - 1;
   scheduleSave();
 }
 function commitSoon() { clearTimeout(commitTimer); commitTimer = setTimeout(commit, 450); }
 function restore(s) {
   project = JSON.parse(s);
+  for (const l of project.layers) { l._cv = null; l._orig = null; }
   sel = sel.filter((id) => byId(id));
   render();
   scheduleSave();
@@ -476,6 +478,7 @@ function layerFromEvent(e) {
   return g ? byId(g.dataset.id) : null;
 }
 function select(ids, additive = false) {
+  if (eraser.on && !(ids.length === 1 && ids[0] === eraser.layerId)) setEraser(false);
   if (additive) {
     for (const id of ids) sel = sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id];
   } else sel = ids;
@@ -745,7 +748,7 @@ function renderLayersPanel() {
     li.className = (sel.includes(l.id) ? "on " : "") + (l.hidden ? "hidden-l" : "");
     li.innerHTML = `<span class="ico">${TYPE_ICON[l.type] || "•"}</span><span class="nm">${esc(l.name || TYPE_LABEL[l.type])}</span>` +
       `<button class="lb ren" title="Renommer" aria-label="Renommer">✏</button>` +
-      `<button class="lb pin ${l.plxLock ? "act" : ""}" title="${l.plxLock ? "Épinglé : la parallaxe ne bouge pas ce calque (clic = libérer)" : "Épingler : fixe dans l'illustration, la parallaxe ne le bouge pas"}" aria-label="Épingler (parallaxe)">📌</button>` +
+      `<button class="lb pin ${l.plxLock ? "off" : (l.depth || 0) ? "act" : ""}" title="${l.plxLock ? "Parallaxe COUPÉE sur ce calque (clic = réactiver)" : "Parallaxe active sur ce calque" + ((l.depth || 0) ? " (profondeur " + l.depth + ")" : " — profondeur 0 : règle-la dans le panneau") + " — clic = couper"}" aria-label="Parallaxe du calque">🧿</button>` +
       `<button class="lb eye" title="Afficher / masquer" aria-label="Afficher ou masquer">${l.hidden ? "◌" : "👁"}</button>` +
       `<button class="lb lock ${l.locked ? "act" : ""}" title="${l.locked ? "Déverrouiller" : "Verrouiller"}" aria-label="Verrouiller">${l.locked ? "🔒" : "🔓"}</button>`;
     li.addEventListener("click", (e) => {
@@ -753,7 +756,7 @@ function renderLayersPanel() {
       if (e.target.closest(".pin")) {
         l.plxLock = !l.plxLock;
         renderCanvas(); renderLayersPanel(); renderInspector(); commit();
-        toast(l.plxLock ? "📌 Épinglé : ce calque ne bouge plus avec la parallaxe" : "Libéré : profondeur " + (l.depth || 0));
+        toast(l.plxLock ? "🧿 Parallaxe coupée sur ce calque (il reste fixe)" : "🧿 Parallaxe réactivée — profondeur " + (l.depth || 0));
         return;
       }
       if (e.target.closest(".eye")) { l.hidden = !l.hidden; renderCanvas(); renderLayersPanel(); commit(); return; }
@@ -1045,6 +1048,7 @@ function renderInspector() {
         fRange(b, "Saturation", () => l.fx.sat, (v) => (l.fx.sat = v), 0, 2.5, 0.01, (v) => Math.round(v * 100) + "%");
       }
       if (l.locked) return;
+      eraserPanel(l);
       break;
     }
     case "rect":
@@ -1113,7 +1117,7 @@ function renderInspector() {
     };
     g.appendChild(w);
   }
-  fToggle(g, "📌 Épinglé (la parallaxe ne bouge pas ce calque)", () => l.plxLock, (v) => { l.plxLock = v; renderLayersPanel(); setTimeout(renderInspector, 0); });
+  fToggle(g, "🧿 Effet parallaxe sur ce calque", () => !l.plxLock, (v) => { l.plxLock = !v; renderCanvas(); renderLayersPanel(); setTimeout(renderInspector, 0); });
   if (!l.plxLock) fRange(g, "🧿 Profondeur parallaxe (← arrière · avant →)", () => l.depth || 0, (v) => { const was = (l.depth || 0) > 0; l.depth = v; if (was !== v > 0) setTimeout(renderInspector, 0); }, -100, 100, 1, (v) => (v === 0 ? "fixe" : v > 0 ? "avant +" + v : "arrière " + v));
   g.appendChild(actionsRow());
 }
@@ -1993,6 +1997,163 @@ function popOut(l, on = true) {
   commit();
   toast(on ? "🪄 Pop-out : devant le cadre, déborde de la carte, profondeur +" + l.depth : "Remis dans la carte (sous le cadre)");
 }
+
+/* ================= 🧽 GOMME (calques image) =================
+   Efface (ou restaure depuis l'original) les pixels de l'image du calque, au pinceau.
+   Pendant le trait : aperçu sur un <canvas> posé au-dessus du calque ; au relâché : image ré-encodée (webp, transparence) → Ctrl+Z possible. */
+const eraser = { on: false, mode: "erase", size: 40, soft: 0.5, layerId: null };
+function eraserPanel(l) {
+  const b = box("🧽 GOMME", eraser.on && eraser.layerId === l.id ? "ACTIVE · E" : "TOUCHE E");
+  const r = h(`<div class="btnrow"></div>`);
+  const mk = (mode, label) => {
+    const bt = h(`<button class="tbtn ${eraser.on && eraser.layerId === l.id && eraser.mode === mode ? "on" : ""}" style="flex:1">${label}</button>`);
+    bt.onclick = () => setEraser(!(eraser.on && eraser.mode === mode && eraser.layerId === l.id), l, mode);
+    r.appendChild(bt);
+  };
+  mk("erase", "🧽 Gommer");
+  mk("restore", "🖌 Restaurer");
+  b.appendChild(r);
+  fRange(b, "Taille du pinceau", () => eraser.size, (v) => { eraser.size = v; updateBrushCursor(); }, 4, 260, 1, (v) => v + "px");
+  fRange(b, "Douceur du bord", () => eraser.soft, (v) => (eraser.soft = v), 0, 1, 0.05, (v) => Math.round(v * 100) + "%");
+  if (l.srcOrig) {
+    const rs = h(`<button class="bigbtn" style="background:#2a2c45;color:var(--text)">↺ Revenir à l'image d'origine</button>`);
+    rs.onclick = () => { l.src = l.srcOrig; delete l.srcOrig; l._cv = null; render(); commit(); toast("Image d'origine restaurée"); };
+    b.appendChild(rs);
+  }
+  b.appendChild(h(`<p class="hint">Peins sur la carte pour effacer. 🖌 Restaurer repeint depuis l'image d'origine. <kbd>[</kbd> <kbd>]</kbd> = taille, <kbd>Échap</kbd> = quitter, Ctrl+Z = annuler un trait.</p>`));
+}
+function setEraser(on, l, mode = "erase") {
+  eraser.on = !!on && !!l;
+  eraser.mode = mode;
+  eraser.layerId = eraser.on ? l.id : null;
+  document.body.classList.toggle("erasing", eraser.on);
+  if (eraser.on && plxPreview) setPlxPreview(false);
+  updateBrushCursor();
+  renderInspector();
+  if (eraser.on) toast(mode === "erase" ? "🧽 Gomme : peins sur « " + (l.name || "calque") + " »" : "🖌 Restaurer : repeins les zones effacées");
+}
+function imgPlacement(l, iw, ih) {
+  const { w, h: hh } = l;
+  if (l.fit === "stretch") return { ox: 0, oy: 0, dw: w, dh: hh };
+  const sc = l.fit === "contain" ? Math.min(w / iw, hh / ih) : Math.max(w / iw, hh / ih);
+  const dw = iw * sc, dh = ih * sc;
+  const ax = l.alignX === "xMin" ? 0 : l.alignX === "xMax" ? 1 : 0.5;
+  const ay = l.alignY === "YMin" ? 0 : l.alignY === "YMax" ? 1 : 0.5;
+  return { ox: (w - dw) * ax, oy: (hh - dh) * ay, dw, dh };
+}
+function loadImg(src) { return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; }); }
+async function eraseCanvases(l) {
+  if (!l._cv) {
+    const im = await loadImg(l.src);
+    const sc = Math.min(1, 2000 / Math.max(im.width, im.height));
+    const cv = document.createElement("canvas");
+    cv.width = Math.round(im.width * sc);
+    cv.height = Math.round(im.height * sc);
+    cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height);
+    l._cv = cv;
+  }
+  if (eraser.mode === "restore" && !l._orig) {
+    const im = await loadImg(l.srcOrig || l.src);
+    const o = document.createElement("canvas");
+    o.width = l._cv.width;
+    o.height = l._cv.height;
+    o.getContext("2d").drawImage(im, 0, 0, o.width, o.height);
+    l._orig = o;
+  }
+  return l._cv;
+}
+function toImgPx(l, cv, p) {
+  const cx = l.x + l.w / 2, cy = l.y + l.h / 2, a = (-(l.rot || 0) * Math.PI) / 180;
+  const dx = p.x - cx, dy = p.y - cy;
+  const lx = dx * Math.cos(a) - dy * Math.sin(a) + l.w / 2, ly = dx * Math.sin(a) + dy * Math.cos(a) + l.h / 2;
+  const pl = imgPlacement(l, cv.width, cv.height);
+  return { x: ((lx - pl.ox) / pl.dw) * cv.width, y: ((ly - pl.oy) / pl.dh) * cv.height, k: cv.width / pl.dw };
+}
+function dab(l, cv, q) {
+  const ctx = cv.getContext("2d");
+  const r = (eraser.size / 2) * q.k;
+  ctx.save();
+  if (eraser.mode === "erase") {
+    ctx.globalCompositeOperation = "destination-out";
+    const g = ctx.createRadialGradient(q.x, q.y, r * (1 - eraser.soft) * 0.999, q.x, q.y, r);
+    g.addColorStop(0, "rgba(0,0,0,1)");
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(q.x, q.y, r, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (l._orig) {
+    ctx.beginPath();
+    ctx.arc(q.x, q.y, r, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.globalAlpha = 1 - eraser.soft * 0.6;
+    ctx.drawImage(l._orig, 0, 0);
+  }
+  ctx.restore();
+}
+/* aperçu : le canvas posé exactement sur le calque (position, recadrage, rotation) */
+function strokePreview(l, cv) {
+  let wrapEl = overlay.querySelector(".erase-prev");
+  if (!wrapEl) {
+    wrapEl = document.createElement("div");
+    wrapEl.className = "erase-prev";
+    overlay.appendChild(wrapEl);
+    wrapEl.appendChild(cv);
+  }
+  const pl = imgPlacement(l, cv.width, cv.height);
+  Object.assign(wrapEl.style, { left: l.x * zoom + "px", top: l.y * zoom + "px", width: l.w * zoom + "px", height: l.h * zoom + "px", transform: l.rot ? `rotate(${l.rot}deg)` : "", opacity: l.opacity });
+  Object.assign(cv.style, { left: pl.ox * zoom + "px", top: pl.oy * zoom + "px", width: pl.dw * zoom + "px", height: pl.dh * zoom + "px" });
+  const g = svgEl.querySelector(`g[data-id="${l.id}"]`);
+  if (g) g.style.visibility = "hidden";
+}
+const brushCur = document.createElement("div");
+brushCur.className = "brush-cur";
+overlay.appendChild(brushCur);
+function updateBrushCursor() { brushCur.style.width = brushCur.style.height = eraser.size * zoom + "px"; brushCur.classList.toggle("restore", eraser.mode === "restore"); }
+stage.addEventListener("pointermove", (e) => {
+  if (!eraser.on) return;
+  const p = cardPt(e);
+  brushCur.style.left = p.x * zoom + "px";
+  brushCur.style.top = p.y * zoom + "px";
+});
+stage.addEventListener("pointerdown", async (e) => {
+  if (!eraser.on || e.button !== 0) return;
+  const l = byId(eraser.layerId);
+  if (!l || l.type !== "image") { setEraser(false); return; }
+  e.preventDefault();
+  e.stopPropagation();
+  if (!l.srcOrig) l.srcOrig = l.src;
+  const cv = await eraseCanvases(l);
+  let last = cardPt(e);
+  dab(l, cv, toImgPx(l, cv, last));
+  strokePreview(l, cv);
+  const mv = (ev) => {
+    const p = cardPt(ev);
+    const d = Math.hypot(p.x - last.x, p.y - last.y), step = Math.max(1, eraser.size / 5);
+    for (let t = step; t <= d; t += step) dab(l, cv, toImgPx(l, cv, { x: last.x + ((p.x - last.x) * t) / d, y: last.y + ((p.y - last.y) * t) / d }));
+    if (d >= step) last = p;
+  };
+  const up = () => {
+    window.removeEventListener("pointermove", mv);
+    window.removeEventListener("pointerup", up);
+    l.src = cv.toDataURL("image/webp", 0.95);
+    overlay.querySelector(".erase-prev")?.remove();
+    renderCanvas();
+    commit();
+    renderInspector();
+  };
+  window.addEventListener("pointermove", mv);
+  window.addEventListener("pointerup", up);
+}, true);
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest && e.target.closest("input,textarea,select")) return;
+  const l = selLayers()[0];
+  if (e.key.toLowerCase() === "e" && !e.ctrlKey && !e.metaKey && l && l.type === "image" && !l.locked) { e.preventDefault(); setEraser(!(eraser.on && eraser.layerId === l.id), l, "erase"); }
+  if (!eraser.on) return;
+  if (e.key === "[") { eraser.size = Math.max(4, Math.round(eraser.size / 1.2)); updateBrushCursor(); renderInspector(); }
+  if (e.key === "]") { eraser.size = Math.min(260, Math.round(eraser.size * 1.2)); updateBrushCursor(); renderInspector(); }
+  if (e.key === "Escape") setEraser(false);
+}, true);
 
 /* ================= 🗂 PLUSIEURS CARTES (onglets) =================
    cards[i] = { id, snap (JSON du projet), hist, hIndex } ; `project` = la carte active, éditée en direct. */
