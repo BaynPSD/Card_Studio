@@ -1088,7 +1088,19 @@ function renderInspector() {
     po.onclick = () => popOut(l, !l.bleed);
     g.appendChild(po);
   }
-  fRange(g, "🧿 Profondeur parallaxe (← arrière · avant →)", () => l.depth || 0, (v) => (l.depth = v), -100, 100, 1, (v) => (v === 0 ? "fixe" : v > 0 ? "avant +" + v : "arrière " + v));
+  const frameL = roleLayer("frame");
+  if (frameL && !frameL.hidden && (l.depth || 0) > 0 && !l.bleed && project.layers.indexOf(l) < project.layers.indexOf(frameL)) {
+    const w = h(`<div class="warn">⚠ Profondeur « avant » mais calque <b>sous le cadre</b> : en holo il restera derrière le bord de carte.<button class="tbtn">⤒ Passer devant le cadre</button></div>`);
+    w.querySelector("button").onclick = () => {
+      project.layers = project.layers.filter((x) => x !== l);
+      project.layers.splice(project.layers.indexOf(frameL) + 1, 0, l);
+      render();
+      commit();
+      toast("Calque passé devant le cadre ✓");
+    };
+    g.appendChild(w);
+  }
+  fRange(g, "🧿 Profondeur parallaxe (← arrière · avant →)", () => l.depth || 0, (v) => { const was = (l.depth || 0) > 0; l.depth = v; if (was !== v > 0) setTimeout(renderInspector, 0); }, -100, 100, 1, (v) => (v === 0 ? "fixe" : v > 0 ? "avant +" + v : "arrière " + v));
   g.appendChild(actionsRow());
 }
 function actionsRow() {

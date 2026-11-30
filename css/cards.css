@@ -7658,3 +7658,18 @@ Shine & Glare Effects
 /* pop-out : plans qui débordent de la carte, au-dessus des reflets holo */
 .card.plx-stack .card__stack--out { overflow: visible !important; clip-path: none !important; border-radius: 0; z-index: 5; }
 .card.plx-stack .card__stack--out > div { background-size: 100% 100%; }
+
+/* ---------- carte du Card maker : contour EXACT du cadre argent (coins mesurés sur fond-overlay : 55×58 haut, 48×46 bas sur 747×1038) ---------- */
+.card.cm-card { --card-radius: 7.36% 7.36% 6.43% 6.43% / 5.59% 5.59% 4.43% 4.43%; --card-aspect: 0.7197; }
+.card.cm-card .card__rotator,
+.card.cm-card .card__front,
+.card.cm-card .card__back,
+.card.cm-card .card__shine,
+.card.cm-card .card__glare,
+.card.cm-card .card__glare2,
+.card.cm-card .card__texture,
+.card.cm-card .card__stack:not(.card__stack--out) { border-radius: var(--card-radius) !important; }
+.card.cm-card .card__front { clip-path: none; }
+.card.cm-card .card__shine,
+.card.cm-card .card__glare,
+.card.cm-card .card__glare2 { clip-path: inset(0 round 7.36% 7.36% 6.43% 6.43% / 5.59% 5.59% 4.43% 4.43%); }

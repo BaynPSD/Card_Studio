@@ -2142,12 +2142,20 @@ card.addEventListener("dblclick", (e) => {
       }
       if (!flat) return;
       document.querySelector('.tab[data-tab="card"]').click();
+      setCmShape(true);
       setSlotFile("card", flat);
       if (pack && pack.layers && pack.layers.length > 1) setParallaxStack(pack.layers, pack.amount ?? 1);
       history.replaceState(null, "", location.pathname);
     } catch (e) { console.warn("import éditeur", e); }
   }, 300);
 })();
+
+/* carte venue du Card maker : coins / contour = ceux du cadre argent (pas ceux d'une carte Pokémon) */
+let cmShape = false;
+function setCmShape(on) {
+  cmShape = !!on;
+  card.classList.toggle("cm-card", cmShape);
+}
 
 /* ---------- 🧿 parallaxe multicouche (plans envoyés par le Card maker) ---------- */
 function setParallaxStack(layers, amount = 1) {
@@ -2193,7 +2201,7 @@ function setParallaxStack(layers, amount = 1) {
 const plxStackBox = document.getElementById("plxStackBox");
 if (plxStackBox) plxStackBox.addEventListener("input", () => card.classList.toggle("plx-stack", plxStackBox.checked && !!document.querySelector(".card__stack")));
 /* une nouvelle carte uploadée à la main remplace les plans */
-document.querySelectorAll('.slot[data-slot="card"] input[type=file]').forEach((i) => i.addEventListener("change", () => { setParallaxStack(null); const b = document.getElementById("plxStackBox"); if (b) b.closest("label").hidden = true; }));
+document.querySelectorAll('.slot[data-slot="card"] input[type=file]').forEach((i) => i.addEventListener("change", () => { setParallaxStack(null); setCmShape(false); const b = document.getElementById("plxStackBox"); if (b) b.closest("label").hidden = true; }));
 
 /* réduit une image importée (les grosses dataURL cassent les variables CSS et alourdissent le projet) */
 function shrinkImage(file, max) {
@@ -2548,11 +2556,11 @@ function holoControls() {
 function holoState() {
   const files = {};
   for (const n of ["card", "mask", "foil", "back", "fg"]) if (slots[n] && slots[n].custom && slots[n].file) files[n] = slots[n].file;
-  return { v: 1, effect: currentEffect, controls: holoControls(), files, plx: holoPlx };
+  return { v: 1, effect: currentEffect, controls: holoControls(), files, plx: holoPlx, cm: cmShape };
 }
 let holoSig = "";
 function holoSignature(st) {
-  return JSON.stringify([st.effect, st.controls, Object.entries(st.files).map(([k, f]) => k + f.name + f.size + (f.lastModified || 0)), st.plx ? st.plx.layers.length + "/" + st.plx.amount : 0]);
+  return JSON.stringify([st.cm, st.effect, st.controls, Object.entries(st.files).map(([k, f]) => k + f.name + f.size + (f.lastModified || 0)), st.plx ? st.plx.layers.length + "/" + st.plx.amount : 0]);
 }
 let holoReady = false;
 async function holoSave(force) {
@@ -2568,6 +2576,7 @@ async function holoRestore() {
   const st = await holoIdb("readonly", (s) => s.get("holoState"));
   if (st) {
     if (!fromEd) {
+      setCmShape(!!st.cm);
       /* l'image de carte d'abord (elle régénère masque / foil), puis les images perso */
       for (const n of ["card", "mask", "foil", "back", "fg"]) if (st.files && st.files[n]) { try { await setSlotFile(n, st.files[n]); } catch (e) {} }
     }
