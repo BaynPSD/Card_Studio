@@ -272,3 +272,4 @@ L'ancien Studio (onglet de `index.html`) reste intact ; `index.html` a un lien v
 ## 🏛️ Carte holo : décor « galerie blanche » + reflet (case `#sceneBox`, cochée par défaut, gardée dans holoState)
 - `.stage.scene` : ratio 1842 × 2016 (référence FELIX), fond `img/scene/gallery.svg` (salle en perspective : plafond, murs à panneaux, sol quadrillé, horizon à 69 %, point de fuite centré). Carte : `fitCard()` force 55,9 % de la largeur de la scène, positionnée à 22,05 % / 11,65 %.
 - Reflet au sol : `-webkit-box-reflect` (Chrome / Edge / Safari ; pas Firefox) avec fondu vers le bas + ombre de contact. Halo néon remplacé par une ombre sobre en décor clair. Décocher = ancien fond sombre.
+- Reflet : masque SVG = forme arrondie de la carte × fondu (plus de coins carrés), décalé de 4,2 % ; carte surélevée (haut à 8,6 %), ombre de contact plus diffuse.
