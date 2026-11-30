@@ -15,7 +15,7 @@
   const even = (n) => Math.max(2, Math.round(n / 2) * 2);
 
   /* mêmes proportions que la scène CSS (.stage.scene) */
-  const SCENE = { ratio: 1842 / 2016, cardW: 0.5, top: 0.035, gap: 0.07 };
+  const SCENE = { ratio: 1842 / 2016, cardW: 0.5, top: 0.155, gap: 0.07, tilt: 50 };
 
   function shapePath(c, x, y, w, h, cm) {
     const t = cm ? [0.0736 * w, 0.0559 * h] : [0.045 * w, 0.033 * h];
@@ -232,14 +232,28 @@
           ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
         }
         if (scene) {
-          /* reflet au sol : la carte inclinée, retournée sous son bord bas, fondue vers le bas */
-          const mirror = cardY + cardH + cardH * SCENE.gap / 2;
+          /* reflet au sol : la carte retournée, couchée dans la perspective du sol (comme la page), fondue */
+          const mirror = cardY + cardH + cardH * SCENE.gap;
           rc.globalCompositeOperation = "source-over";
           rc.clearRect(0, 0, W, H);
-          rc.save(); rc.translate(0, 2 * mirror); rc.scale(1, -1); rc.drawImage(gc, gx, gy); rc.restore();
+          const th = (SCENE.tilt * Math.PI) / 180, pp = cardW * 2.4;
+          const srcBottom = gc.height / 2 + cardH / 2, cx = W / 2, N = 90, span = cardH;
+          const proj = (y) => (y * Math.cos(th) * pp) / (pp + y * Math.sin(th));
+          for (let i = 0; i < N; i++) {
+            const y0 = (span * i) / N, y1 = (span * (i + 1)) / N;
+            const s = pp / (pp + ((y0 + y1) / 2) * Math.sin(th));
+            const dy0 = mirror + proj(y0), dy1 = mirror + proj(y1);
+            const dw = gc.width * s;
+            rc.save();
+            rc.translate(cx - dw / 2 + (gx + gc.width / 2 - cx) * s, dy0);
+            rc.scale(s, -(dy1 - dy0) / (y1 - y0));
+            rc.drawImage(gc, 0, srcBottom - y1, gc.width, y1 - y0, 0, -(y1 - y0), gc.width, y1 - y0);
+            rc.restore();
+          }
           rc.globalCompositeOperation = "destination-in";
-          const gr = rc.createLinearGradient(0, mirror, 0, mirror + cardH * 0.5);
-          gr.addColorStop(0, "rgba(0,0,0,.55)"); gr.addColorStop(0.3, "rgba(0,0,0,.3)"); gr.addColorStop(0.7, "rgba(0,0,0,.08)"); gr.addColorStop(1, "rgba(0,0,0,0)");
+          const reach = proj(span);
+          const gr = rc.createLinearGradient(0, mirror, 0, mirror + reach);
+          gr.addColorStop(0, "rgba(0,0,0,.5)"); gr.addColorStop(0.3, "rgba(0,0,0,.22)"); gr.addColorStop(0.6, "rgba(0,0,0,.06)"); gr.addColorStop(0.85, "rgba(0,0,0,0)");
           rc.fillStyle = gr; rc.fillRect(0, 0, W, H);
           ctx.drawImage(rf, 0, 0);
           /* ombre de contact */

@@ -2654,3 +2654,53 @@ const kickVideos = () => document.querySelectorAll(".card__stack video").forEach
 document.addEventListener("visibilitychange", () => { if (!document.hidden) kickVideos(); });
 window.addEventListener("pageshow", kickVideos);
 document.addEventListener("pointerdown", kickVideos, { capture: true });
+
+/* ==========================================================================================
+   🪞 Reflet au sol : clone vivant de la carte, synchronisé à chaque image
+   ========================================================================================== */
+(function floorReflection() {
+  const host = document.createElement("div");
+  host.className = "card-reflection";
+  host.setAttribute("aria-hidden", "true");
+  stage.insertBefore(host, card);
+  let clone = null, timer = 0;
+  const rebuild = () => {
+    host.textContent = "";
+    clone = card.cloneNode(true);
+    clone.removeAttribute("id");
+    clone.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));
+    clone.querySelectorAll("video").forEach((v, i) => { v.muted = true; v.play().catch(() => {}); });
+    host.appendChild(clone);
+  };
+  const later = () => { clearTimeout(timer); timer = setTimeout(rebuild, 120); };
+  new MutationObserver((list) => {
+    for (const m of list) {
+      if (host.contains(m.target)) continue;
+      if (m.type === "childList" || (m.type === "attributes" && m.attributeName !== "style" && m.attributeName !== "class")) return later();
+      if (m.type === "attributes" && m.attributeName === "style" && m.target !== card && m.target.closest && !m.target.matches(".card__rotator,.card__translater")) return later();
+    }
+  }).observe(card, { subtree: true, childList: true, attributes: true });
+  rebuild();
+  const sync = () => {
+    if (clone && stage.classList.contains("scene")) {
+      const w = card.offsetWidth, h = card.offsetHeight;
+      const gap = h * 0.07; /* carte surélevée : le reflet part sous le point de contact au sol */
+      host.style.left = card.offsetLeft + "px";
+      host.style.top = card.offsetTop + h + gap + "px";
+      host.style.width = w + "px";
+      host.style.height = h + "px";
+      host.style.setProperty("--refl-p", Math.round(w * 2.4) + "px");
+      if (clone.style.cssText !== card.style.cssText) clone.style.cssText = card.style.cssText;
+      const cls = card.className;
+      if (clone.className !== cls) clone.className = cls;
+      /* vidéos calées sur celles de la carte */
+      const a = card.querySelectorAll("video"), b = clone.querySelectorAll("video");
+      for (let i = 0; i < a.length && i < b.length; i++) {
+        if (Math.abs(a[i].currentTime - b[i].currentTime) > 0.12 && b[i].readyState > 1) b[i].currentTime = a[i].currentTime;
+        if (b[i].paused && !a[i].paused) b[i].play().catch(() => {});
+      }
+    }
+    requestAnimationFrame(sync);
+  };
+  requestAnimationFrame(sync);
+})();
