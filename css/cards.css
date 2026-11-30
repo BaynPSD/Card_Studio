@@ -7654,3 +7654,7 @@ Shine & Glare Effects
   will-change: transform;
 }
 .card.plx-stack .card__front > img { visibility: hidden; }
+
+/* pop-out : plans qui débordent de la carte, au-dessus des reflets holo */
+.card.plx-stack .card__stack--out { overflow: visible !important; clip-path: none !important; border-radius: 0; z-index: 5; }
+.card.plx-stack .card__stack--out > div { background-size: 100% 100%; }

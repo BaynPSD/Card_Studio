@@ -264,13 +264,18 @@ function renderSVG(p, idp) {
     `<filter id="${idp}-sh" x="-10%" y="-30%" width="120%" height="160%"><feDropShadow dx="0" dy="1.3" stdDeviation="2" flood-color="#000014" flood-opacity=".5"/></filter>`,
     `<filter id="${idp}-grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter>`,
   ];
-  let body = "";
+  /* calques consécutifs découpés à la carte ; un calque « déborde » (pop-out) sort de la découpe */
+  let out = "", run = "";
+  const flush = () => { if (run) out += `<g clip-path="url(#${idp}-clip)">${run}</g>`; run = ""; };
   for (const l of p.layers) {
     if (l.hidden) continue;
-    body += renderLayer(l, idp, defs);
+    const m = renderLayer(l, idp, defs);
+    if (l.bleed) { flush(); out += m; } else run += m;
   }
   const g = p.finish && p.finish.grain ? `<rect width="${CARD_W}" height="${CARD_H}" filter="url(#${idp}-grain)" opacity="${p.finish.grain}" style="mix-blend-mode:overlay" pointer-events="none"/>` : "";
-  return `<defs>${defs.join("")}</defs><g clip-path="url(#${idp}-clip)">${body}${g}</g>`;
+  run += g;
+  flush();
+  return `<defs>${defs.join("")}</defs>${out}`;
 }
 
 function renderCanvas() {
@@ -1048,6 +1053,12 @@ function renderInspector() {
   }
   g.appendChild(al);
   fRange(g, "Opacité", () => l.opacity, (v) => (l.opacity = v), 0, 1, 0.01, (v) => Math.round(v * 100) + "%");
+  if (["image", "svg", "rect", "ellipse"].includes(l.type) && !["frame", "bg"].includes(l.role)) {
+    fToggle(g, "Déborder de la carte (pop-out)", () => l.bleed, (v) => (l.bleed = v), true);
+    const po = h(`<button class="bigbtn" style="background:#2a2c45;color:var(--text)">${l.bleed ? "↩ Remettre dans la carte" : "🪄 Pop-out : devant le cadre + déborde + profondeur +50"}</button>`);
+    po.onclick = () => popOut(l, !l.bleed);
+    g.appendChild(po);
+  }
   fRange(g, "🧿 Profondeur parallaxe (← arrière · avant →)", () => l.depth || 0, (v) => (l.depth = v), -100, 100, 1, (v) => (v === 0 ? "fixe" : v > 0 ? "avant +" + v : "arrière " + v));
   g.appendChild(actionsRow());
 }
@@ -1134,7 +1145,7 @@ function renderImageLab() {
   spread.onclick = () => { spreadDepths(); render(); commit(); toast("Profondeurs réparties : bas de pile = arrière, haut = avant"); };
   px.appendChild(spread);
   fRange(px, "Intensité", () => project.plxAmount ?? 1, (v) => (project.plxAmount = v), 0, 2.5, 0.05, (v) => Math.round(v * 100) + "%");
-  px.appendChild(h(`<p class="hint">Chaque calque a sa « Profondeur » (clique-le). 0 = fixe (textes, cadre). ✨ Voir en holo garde les plans séparés.</p>`));
+  px.appendChild(h(`<p class="hint">3 plans : <b>derrière</b> le cadre = négatif (ciel, paysage) · <b>0 = fixe</b> avec le cadre (rocher, arbre de bord) · <b>devant</b> le cadre = positif (perso en pop-out, qui peut déborder de la carte). « Répartir » suit l'ordre des calques ; clique un calque pour régler sa profondeur ou le passer en 🪄 pop-out.</p>`));
 
   const f = box("◐ FINITION");
   if (art) {
@@ -1536,7 +1547,10 @@ async function fontFaceCSS(p = project) {
   }
   return css;
 }
-async function buildExportSVG(p = project) {
+const BLEED = { x: 90, y: 125 }; /* marge autour de la carte pour les calques qui débordent */
+const hasBleed = (p) => p.layers.some((l) => l.bleed && !l.hidden);
+async function buildExportSVG(p = project, margin = hasBleed(p)) {
+  const mx = margin ? BLEED.x : 0, my = margin ? BLEED.y : 0;
   for (const l of p.layers) autoSize(l);
   let inner = renderSVG(p, "x");
   const urls = [...new Set([...inner.matchAll(/href="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, "&")))].filter((u) => !u.startsWith("data:"));
@@ -1545,18 +1559,19 @@ async function buildExportSVG(p = project) {
     inner = inner.split(`href="${esc(u)}"`).join(`href="${d}"`);
   }
   const css = await fontFaceCSS(p);
-  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${CARD_W} ${CARD_H}" width="${CARD_W}" height="${CARD_H}"><style>${css}</style>${inner}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="${-mx} ${-my} ${CARD_W + 2 * mx} ${CARD_H + 2 * my}" width="${CARD_W + 2 * mx}" height="${CARD_H + 2 * my}"><style>${css}</style>${inner}</svg>`;
 }
-async function renderPNG(scale, type = "image/png", q, p = project) {
-  const svg = await buildExportSVG(p);
+async function renderPNG(scale, type = "image/png", q, p = project, margin = hasBleed(p)) {
+  const svg = await buildExportSVG(p, margin);
+  const mx = margin ? BLEED.x : 0, my = margin ? BLEED.y : 0;
   const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
   const im = new Image();
   im.src = url;
   await im.decode();
   await new Promise((r) => setTimeout(r, 120));
   const c = document.createElement("canvas");
-  c.width = Math.round(CARD_W * scale);
-  c.height = Math.round(CARD_H * scale);
+  c.width = Math.round((CARD_W + 2 * mx) * scale);
+  c.height = Math.round((CARD_H + 2 * my) * scale);
   c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
   URL.revokeObjectURL(url);
   return { canvas: c, blob: await new Promise((r) => c.toBlob(r, type, q)), svg };
@@ -1584,9 +1599,10 @@ function depthGroups() {
   for (const l of project.layers) {
     if (l.hidden) continue;
     const d = l.depth || 0;
+    const b = !!l.bleed;
     const last = groups[groups.length - 1];
-    if (last && last.depth === d) last.layers.push(l);
-    else groups.push({ depth: d, layers: [l] });
+    if (last && last.depth === d && last.bleed === b) last.layers.push(l);
+    else groups.push({ depth: d, bleed: b, layers: [l] });
   }
   return groups;
 }
@@ -1606,14 +1622,14 @@ function idbPut(key, val) {
 async function sendToHolo() {
   toast("Préparation de l'aperçu holo…", 6000);
   try {
-    const { blob } = await renderPNG(2, "image/webp", 0.92);
+    const { blob } = await renderPNG(2, "image/webp", 0.92, project, false);
     const pack = { flat: blob, amount: project.plxAmount ?? 1, layers: [] };
     const groups = depthGroups();
-    if (groups.some((g) => g.depth)) {
+    if (groups.some((g) => g.depth || g.bleed)) {
       for (const g of groups) {
         const sub = Object.assign({}, project, { layers: g.layers, finish: { grain: 0 } });
-        const r = await renderPNG(1.5, "image/webp", 0.9, sub);
-        pack.layers.push({ blob: r.blob, depth: g.depth });
+        const r = await renderPNG(1.5, "image/webp", 0.9, sub, g.bleed);
+        pack.layers.push({ blob: r.blob, depth: g.depth, bleed: g.bleed ? { x: BLEED.x / CARD_W, y: BLEED.y / CARD_H } : null });
       }
     }
     await idbPut("holo", pack);
@@ -1753,12 +1769,19 @@ const _renderCanvasPlx = renderCanvas;
 renderCanvas = function () { _renderCanvasPlx(); if (!plxPreview) wrap.style.transform = ""; };
 
 function plxEligible(l) { return !l.hidden && !l.locked && !["frame", "logo", "bg", "fade"].includes(l.role) && (l.type === "image" || l.type === "svg" || l.type === "rect" || l.type === "ellipse"); }
+/* 3 plans : sous le cadre = de -80 (fond) jusqu'à 0 (le plus en avant reste FIXE avec le cadre) ;
+   au-dessus du cadre = positif (+30 … +80, effet « sort de la carte ») */
 function spreadDepths() {
+  const frame = roleLayer("frame");
+  const fi = frame && !frame.hidden ? project.layers.indexOf(frame) : project.layers.length;
   const ls = project.layers.filter(plxEligible);
-  const n = ls.length;
-  ls.forEach((l, i) => (l.depth = n === 1 ? 0 : Math.round(-80 + (160 * i) / (n - 1))));
-}
-function importParallaxLayers() {
+  const back = ls.filter((l) => project.layers.indexOf(l) < fi);
+  const front = ls.filter((l) => project.layers.indexOf(l) > fi);
+  const n = back.length;
+  back.forEach((l, i) => (l.depth = n === 1 ? 0 : Math.round(-80 + (80 * i) / (n - 1))));
+  const m = front.length;
+  front.forEach((l, i) => (l.depth = m === 1 ? 50 : Math.round(30 + (50 * i) / (m - 1))));
+}function importParallaxLayers() {
   const i = document.createElement("input");
   i.type = "file";
   i.accept = "image/*";
@@ -1797,6 +1820,29 @@ function importParallaxLayers() {
     toast("✓ " + added.length + " calques importés et répartis en profondeur — bouge la souris sur la carte");
   };
   i.click();
+}
+
+function popOut(l, on = true) {
+  const frame = roleLayer("frame");
+  project.layers = project.layers.filter((x) => x !== l);
+  if (on) {
+    let at = project.layers.length;
+    if (frame) {
+      at = project.layers.indexOf(frame) + 1;
+      while (at < project.layers.length && project.layers[at].bleed) at++; /* au-dessus des autres pop-out */
+    }
+    project.layers.splice(at, 0, l);
+    l.bleed = true;
+    if (!l.depth || l.depth <= 0) l.depth = 50;
+  } else {
+    const i = frame ? project.layers.indexOf(frame) : project.layers.length;
+    project.layers.splice(Math.max(0, i), 0, l);
+    l.bleed = false;
+    if (l.depth > 0) l.depth = 0;
+  }
+  render();
+  commit();
+  toast(on ? "🪄 Pop-out : devant le cadre, déborde de la carte, profondeur +" + l.depth : "Remis dans la carte (sous le cadre)");
 }
 
 /* ================= démarrage ================= */

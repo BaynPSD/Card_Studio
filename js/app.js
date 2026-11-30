@@ -2152,23 +2152,40 @@ card.addEventListener("dblclick", (e) => {
 /* ---------- 🧿 parallaxe multicouche (plans envoyés par le Card maker) ---------- */
 function setParallaxStack(layers, amount = 1) {
   const front = document.getElementById("front");
-  let stack = front.querySelector(".card__stack");
-  if (stack) { stack.querySelectorAll("div").forEach((d) => d._url && URL.revokeObjectURL(d._url)); stack.remove(); }
+  front.querySelectorAll(".card__stack").forEach((st) => { st.querySelectorAll("div").forEach((d) => d._url && URL.revokeObjectURL(d._url)); st.remove(); });
+  let stack;
   card.classList.remove("plx-stack");
   holoPlx = layers && layers.length ? { layers, amount } : null;
   if (!layers || !layers.length) return;
   stack = document.createElement("div");
   stack.className = "card__stack";
+  const out = document.createElement("div");
+  out.className = "card__stack card__stack--out";
+  let cur = stack;
   for (const L of layers) {
     const d = document.createElement("div");
+    if (L.bleed) {
+      /* pop-out : image avec marge, positionnée hors du cadre et rendue AU-DESSUS des reflets */
+      /* le moteur holo force width/height 100 % sur les couches : taille et position explicites */
+      d.style.setProperty("left", -L.bleed.x * 100 + "%", "important");
+      d.style.setProperty("top", -L.bleed.y * 100 + "%", "important");
+      d.style.setProperty("right", "auto", "important");
+      d.style.setProperty("bottom", "auto", "important");
+      d.style.setProperty("width", (1 + 2 * L.bleed.x) * 100 + "%", "important");
+      d.style.setProperty("height", (1 + 2 * L.bleed.y) * 100 + "%", "important");
+      d.style.setProperty("max-width", "none", "important");
+      d.style.setProperty("aspect-ratio", "auto", "important");
+      cur = out;
+    }
     d._url = URL.createObjectURL(L.blob);
     d.style.backgroundImage = `url("${d._url}")`;
     const k = (L.depth / 100) * amount;
     d.style.setProperty("--d", k.toFixed(3));
-    d.style.setProperty("--s", (1 + Math.abs(k) * 0.085).toFixed(4));
-    stack.appendChild(d);
+    d.style.setProperty("--s", (L.bleed ? 1 : 1 + Math.abs(k) * 0.085).toFixed(4));
+    cur.appendChild(d); /* après un pop-out, les plans suivants (textes…) restent au-dessus, comme dans le Card maker */
   }
   document.getElementById("cardImg").after(stack);
+  if (out.children.length) front.appendChild(out);
   card.classList.add("plx-stack");
   const box = document.getElementById("plxStackBox");
   if (box) { box.closest("label").hidden = false; box.checked = true; }
