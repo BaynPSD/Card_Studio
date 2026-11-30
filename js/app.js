@@ -2204,6 +2204,7 @@ function setParallaxStack(layers, amount = 1) {
       set("object-position", (L.alignX === "xMin" ? "0%" : L.alignX === "xMax" ? "100%" : "50%") + " " + (L.alignY === "YMin" ? "0%" : L.alignY === "YMax" ? "100%" : "50%"));
       if (L.rot) set("transform", `rotate(${L.rot}deg)`);
       v.style.opacity = L.opacity ?? 1;
+      if (L.mask) { for (const k of ["mask-image", "-webkit-mask-image"]) v.style.setProperty(k, `url("${L.mask}")`); for (const k of ["mask-size", "-webkit-mask-size"]) v.style.setProperty(k, "100% 100%"); for (const k of ["mask-repeat", "-webkit-mask-repeat"]) v.style.setProperty(k, "no-repeat"); }
       v.addEventListener("loadedmetadata", () => { v.playbackRate = L.speed || 1; v.play().catch(() => {}); });
       d.appendChild(v);
       d.classList.add("plx-vwrap");
@@ -2211,6 +2212,7 @@ function setParallaxStack(layers, amount = 1) {
       d._url = URL.createObjectURL(L.blob);
       d.style.backgroundImage = `url("${d._url}")`;
     }
+    if (L.blend && L.blend !== "normal") d.style.mixBlendMode = L.blend;
     const k = (L.depth / 100) * amount;
     d.style.setProperty("--d", k.toFixed(3));
     d.style.setProperty("--s", (L.bleed ? 1 : 1 + Math.abs(k) * 0.085).toFixed(4));

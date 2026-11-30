@@ -215,7 +215,7 @@ function renderLayer(l, idp, defs) {
     case "video": {
       const par = l.fit === "stretch" ? "none" : `${l.alignX || "xMid"}${l.alignY || "YMid"} ${l.fit === "contain" ? "meet" : "slice"}`;
       if (idp === "c") body = `<foreignObject x="${x}" y="${y}" width="${w}" height="${h}" pointer-events="none"><div xmlns="http://www.w3.org/1999/xhtml" class="vslot" data-vid="${l.id}"></div></foreignObject>` + hit;
-      else body = l._frame ? `<image href="${l._frame}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="${par}"/>` : `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#0b1630"/><text x="${x + w / 2}" y="${y + h / 2}" text-anchor="middle" font-size="${Math.min(w, h) / 3}" fill="#8b8fa3">🎬</text>`;
+      else body = l._frame ? `<image href="${l._frame}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="none"/>` : `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#0b1630"/><text x="${x + w / 2}" y="${y + h / 2}" text-anchor="middle" font-size="${Math.min(w, h) / 3}" fill="#8b8fa3">🎬</text>`;
       break;
     }
     case "token": {
@@ -267,7 +267,8 @@ function renderLayer(l, idp, defs) {
   const tr = l.rot ? ` transform="rotate(${r2(l.rot)} ${r2(cx)} ${r2(cy)})"` : "";
   const op = l.opacity !== 1 ? ` opacity="${l.opacity}"` : "";
   const pe = l.locked ? ` pointer-events="none"` : "";
-  const g = `<g data-id="${l.id}"${tr}${op}${pe}>${body}</g>`;
+  const bl = l.blend && l.blend !== "normal" ? ` style="mix-blend-mode:${l.blend}"` : "";
+  const g = `<g data-id="${l.id}"${tr}${op}${pe}${bl}>${body}</g>`;
   return effDepth(l) ? `<g class="plx" data-d="${effDepth(l)}">${g}</g>` : g;
 }
 
@@ -344,12 +345,19 @@ function videoEl(l) {
   if (!l.paused && v.paused && v.src) v.play().catch(() => {});
   return v;
 }
+function applyVideoMask(el, url) {
+  const v = url ? `url("${url}")` : "";
+  el.style.webkitMaskImage = el.style.maskImage = v;
+  el.style.webkitMaskSize = el.style.maskSize = url ? "100% 100%" : "";
+  el.style.webkitMaskRepeat = el.style.maskRepeat = url ? "no-repeat" : "";
+}
 function attachVideos() {
   const live = new Set();
   svgEl.querySelectorAll(".vslot").forEach((slot) => {
     const l = byId(slot.dataset.vid);
     if (!l) return;
     live.add(l.id);
+    applyVideoMask(slot, l.mask);
     slot.appendChild(videoEl(l));
   });
   for (const [id, v] of videoEls) if (!live.has(id) && !(project.layers.some((l) => l.id === id))) { v.pause(); v.removeAttribute("src"); v.load(); videoEls.delete(id); }
@@ -360,11 +368,18 @@ function captureFrames(p) {
     if (l.type !== "video") continue;
     const v = videoEls.get(l.id);
     if (!v || !v.videoWidth) continue;
+    /* image figée cadrée comme à l'écran (remplissage / ancrage), à la taille du calque, gomme appliquée */
+    const sc = Math.min(2, 1600 / Math.max(l.w, l.h));
     const c = document.createElement("canvas");
-    const sc = Math.min(1, 1600 / Math.max(v.videoWidth, v.videoHeight));
-    c.width = Math.round(v.videoWidth * sc);
-    c.height = Math.round(v.videoHeight * sc);
-    try { c.getContext("2d").drawImage(v, 0, 0, c.width, c.height); l._frame = c.toDataURL("image/webp", 0.9); } catch (e) {}
+    c.width = Math.max(8, Math.round(l.w * sc));
+    c.height = Math.max(8, Math.round(l.h * sc));
+    const ctx = c.getContext("2d");
+    const pl = imgPlacement({ w: c.width, h: c.height, fit: l.fit || "cover", alignX: l.alignX, alignY: l.alignY }, v.videoWidth, v.videoHeight);
+    try {
+      ctx.drawImage(v, pl.ox, pl.oy, pl.dw, pl.dh);
+      if (l._mcv || l.mask) { ctx.globalCompositeOperation = "destination-in"; if (l._mcv) ctx.drawImage(l._mcv, 0, 0, c.width, c.height); }
+      l._frame = c.toDataURL("image/webp", 0.9);
+    } catch (e) {}
   }
 }
 function videoMeta(file) {
@@ -405,7 +420,7 @@ function commit() {
 function commitSoon() { clearTimeout(commitTimer); commitTimer = setTimeout(commit, 450); }
 function restore(s) {
   project = JSON.parse(s);
-  for (const l of project.layers) { l._cv = null; l._orig = null; }
+  for (const l of project.layers) { l._cv = null; l._orig = null; l._mcv = null; }
   sel = sel.filter((id) => byId(id));
   render();
   scheduleSave();
@@ -530,7 +545,7 @@ function drawOverlay() {
     mb.className = "minibar";
     mb.innerHTML =
       `<button data-a="lock" class="${allLocked ? "on" : ""}" title="${allLocked ? "Déverrouiller" : "Verrouiller"} (Ctrl+L)">${allLocked ? "🔒 Verrouillé" : "🔓 Verrouiller"}</button>` +
-      (ls.length === 1 && ls[0].type === "image" && !ls[0].locked ? `<button data-a="erase" class="${eraser.on ? "on" : ""}" title="Gomme (E)">🧽 Gomme</button>` : "") +
+      (ls.length === 1 && (ls[0].type === "image" || ls[0].type === "video") && !ls[0].locked ? `<button data-a="erase" class="${eraser.on ? "on" : ""}" title="Gomme (E)">🧽 Gomme</button>` : "") +
       `<button data-a="back" title="Descendre (Ctrl+[)">⤓</button><button data-a="front" title="Monter (Ctrl+])">⤒</button>` +
       `<button data-a="dup" title="Dupliquer (Ctrl+D)">⧉</button><button data-a="del" title="Supprimer (Suppr)">🗑</button>`;
     const top = bb.y * zoom - (ls.length === 1 && !allLocked ? 66 : 38);
@@ -1015,6 +1030,9 @@ function iconChooser(b, l) {
   }
   b.appendChild(h(`<p class="hint">Le logo = celui du projet (Image Lab → « Logo : importer »). 🖼 = n'importe quelle image, recadrée en rond.</p>`));
 }
+function blendField(b, l) {
+  fSelect(b, "Fusion", [["normal", "Normale"], ["screen", "Écran — le noir devient transparent"], ["multiply", "Produit — le blanc devient transparent"], ["lighten", "Éclaircir"], ["overlay", "Incrustation"]], () => l.blend || "normal", (v) => (l.blend = v));
+}
 function syncGeomFields() {
   const l = selLayers()[0];
   if (!l) return;
@@ -1030,7 +1048,7 @@ function renderInspector() {
   if (ls.length > 1) return renderMulti(ls);
   const l = ls[0];
   const titles = { text: "PROPRIÉTÉS TEXTE", attack: "ATTAQUE", hp: "HP", badge: "BADGE DE RARETÉ", image: "IMAGE", rect: "FORME", ellipse: "FORME", rule: "FILET", svg: "MICROGRAPHIC", token: "ROND D'ICÔNE", video: "VIDÉO" };
-  if (l.type === "image" && !l.locked) eraserPanel(l);
+  if ((l.type === "image" || l.type === "video") && !l.locked) eraserPanel(l);
   const b = box("✥ " + titles[l.type], l.locked ? "🔒 VERROUILLÉ" : TYPE_LABEL[l.type]);
   if (l.locked) {
     b.appendChild(h(`<p class="hint">Calque verrouillé : déverrouille-le pour le modifier.</p>`));
@@ -1122,6 +1140,7 @@ function renderInspector() {
       const r2b = row(b);
       fSelect(r2b, "Ancrage X", [["xMin", "Gauche"], ["xMid", "Centre"], ["xMax", "Droite"]], () => l.alignX || "xMid", (v) => (l.alignX = v));
       fSelect(r2b, "Ancrage Y", [["YMin", "Haut"], ["YMid", "Milieu"], ["YMax", "Bas"]], () => l.alignY || "YMid", (v) => (l.alignY = v));
+      blendField(b, l);
       fToggle(b, "Lecture en boucle", () => l.loop !== false, (v) => (l.loop = v));
       fRange(b, "Vitesse", () => l.speed || 1, (v) => (l.speed = v), 0.25, 3, 0.05, (v) => v.toFixed(2) + "×");
       b.appendChild(h(`<p class="hint">Vidéo muette, en boucle. Formats conseillés : MP4 (H.264) ou WebM — un WebM avec transparence garde la transparence. L'export PNG fige l'image en cours ; « ✨ Voir en holo » garde la vidéo animée.</p>`));
@@ -1153,6 +1172,7 @@ function renderInspector() {
       const r = row(b);
       fSelect(r, "Ancrage X", [["xMin", "Gauche"], ["xMid", "Centre"], ["xMax", "Droite"]], () => l.alignX || "xMid", (v) => (l.alignX = v));
       fSelect(r, "Ancrage Y", [["YMin", "Haut"], ["YMid", "Milieu"], ["YMax", "Bas"]], () => l.alignY || "YMid", (v) => (l.alignY = v));
+      blendField(b, l);
       fToggle(b, "Teinter en blanc (logo)", () => l.white, (v) => (l.white = v));
       if (!l.white) {
         l.fx = l.fx || { gray: 0, contrast: 1, bright: 1, sat: 1 };
@@ -1793,7 +1813,8 @@ function depthGroups() {
     const d = effDepth(l);
     const b = !!l.bleed;
     const last = groups[groups.length - 1];
-    if (l.type === "video") { groups.push({ depth: d, bleed: b, layers: [l], video: true }); continue; }
+    if (l.type === "video") { groups.push({ depth: d, bleed: b, layers: [l], video: true, blend: l.blend }); continue; }
+    if (l.blend && l.blend !== "normal") { groups.push({ depth: d, bleed: b, layers: [l], blend: l.blend }); continue; }
     if (last && !last.video && last.depth === d && last.bleed === b) last.layers.push(l);
     else groups.push({ depth: d, bleed: b, layers: [l] });
   }
@@ -1818,7 +1839,7 @@ async function sendToHolo() {
     const { blob } = await renderPNG(2, "image/webp", 0.92, project, false);
     const pack = { flat: blob, amount: project.plxAmount ?? 1, layers: [] };
     const groups = depthGroups();
-    if (groups.some((g) => g.depth || g.bleed || g.video)) {
+    if (groups.some((g) => g.depth || g.bleed || g.video || g.blend)) {
       for (const g of groups) {
         if (g.video) {
           const l = g.layers[0];
@@ -1826,12 +1847,12 @@ async function sendToHolo() {
           if (!blob) continue;
           pack.layers.push({ video: blob, depth: g.depth, bleed: g.bleed ? { x: BLEED.x / CARD_W, y: BLEED.y / CARD_H } : null,
             rect: { x: l.x / CARD_W, y: l.y / CARD_H, w: l.w / CARD_W, h: l.h / CARD_H }, rot: l.rot || 0, opacity: l.opacity ?? 1,
-            fit: l.fit || "cover", alignX: l.alignX || "xMid", alignY: l.alignY || "YMid", loop: l.loop !== false, speed: l.speed || 1 });
+            fit: l.fit || "cover", alignX: l.alignX || "xMid", alignY: l.alignY || "YMid", loop: l.loop !== false, speed: l.speed || 1, mask: l.mask || null, blend: l.blend || "normal" });
           continue;
         }
-        const sub = Object.assign({}, project, { layers: g.layers, finish: { grain: 0 } });
+        const sub = Object.assign({}, project, { layers: g.blend ? g.layers.map((x) => Object.assign({}, x, { blend: "normal" })) : g.layers, finish: { grain: 0 } });
         const r = await renderPNG(1.5, "image/webp", 0.9, sub, g.bleed);
-        pack.layers.push({ blob: r.blob, depth: g.depth, bleed: g.bleed ? { x: BLEED.x / CARD_W, y: BLEED.y / CARD_H } : null });
+        pack.layers.push({ blob: r.blob, depth: g.depth, bleed: g.bleed ? { x: BLEED.x / CARD_W, y: BLEED.y / CARD_H } : null, blend: g.blend || "normal" });
       }
     }
     await idbPut("holo", pack);
@@ -1847,7 +1868,7 @@ $("#plxBtn").onclick = () => { setPlxPreview(!plxPreview); renderInspector(); };
 $("#eraseBtn").onclick = () => {
   const l = selLayers()[0];
   if (eraser.on) { setEraser(false); return; }
-  if (!l || l.type !== "image") { toast("🧽 Sélectionne d'abord un calque IMAGE (clic sur la carte ou dans Calques), puis la gomme"); return; }
+  if (!l || (l.type !== "image" && l.type !== "video")) { toast("🧽 Sélectionne d'abord un calque image ou vidéo (clic sur la carte ou dans Calques), puis la gomme"); return; }
   if (l.locked) { toast("Calque verrouillé — déverrouille-le d'abord"); return; }
   setEraser(true, l, "erase");
 };
@@ -2179,6 +2200,11 @@ function eraserPanel(l) {
   b.appendChild(r);
   fRange(b, "Taille du pinceau", () => eraser.size, (v) => { eraser.size = v; updateBrushCursor(); }, 4, 260, 1, (v) => v + "px");
   fRange(b, "Douceur du bord", () => eraser.soft, (v) => (eraser.soft = v), 0, 1, 0.05, (v) => Math.round(v * 100) + "%");
+  if (l.type === "video" && l.mask) {
+    const rs = h(`<button class="bigbtn" style="background:#2a2c45;color:var(--text)">↺ Annuler toute la gomme sur la vidéo</button>`);
+    rs.onclick = () => { delete l.mask; l._mcv = null; renderCanvas(); commit(); renderInspector(); };
+    b.appendChild(rs);
+  }
   if (l.srcOrig) {
     const rs = h(`<button class="bigbtn" style="background:#2a2c45;color:var(--text)">↺ Revenir à l'image d'origine</button>`);
     rs.onclick = () => { l.src = l.srcOrig; delete l.srcOrig; l._cv = null; render(); commit(); toast("Image d'origine restaurée"); };
@@ -2208,6 +2234,19 @@ function imgPlacement(l, iw, ih) {
 }
 function loadImg(src) { return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; }); }
 async function eraseCanvases(l) {
+  if (l.type === "video") {
+    if (!l._mcv) {
+      const sc = Math.min(2, 1600 / Math.max(l.w, l.h));
+      const m = document.createElement("canvas");
+      m.width = Math.max(8, Math.round(l.w * sc));
+      m.height = Math.max(8, Math.round(l.h * sc));
+      const ctx = m.getContext("2d");
+      if (l.mask) { const im = await loadImg(l.mask); ctx.drawImage(im, 0, 0, m.width, m.height); }
+      else { ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, m.width, m.height); }
+      l._mcv = m;
+    }
+    return l._mcv;
+  }
   if (!l._cv) {
     const im = await loadImg(l.src);
     const sc = Math.min(1, 2000 / Math.max(im.width, im.height));
@@ -2231,6 +2270,7 @@ function toImgPx(l, cv, p) {
   const cx = l.x + l.w / 2, cy = l.y + l.h / 2, a = (-(l.rot || 0) * Math.PI) / 180;
   const dx = p.x - cx, dy = p.y - cy;
   const lx = dx * Math.cos(a) - dy * Math.sin(a) + l.w / 2, ly = dx * Math.sin(a) + dy * Math.cos(a) + l.h / 2;
+  if (l.type === "video") return { x: (lx / l.w) * cv.width, y: (ly / l.h) * cv.height, k: cv.width / l.w };
   const pl = imgPlacement(l, cv.width, cv.height);
   return { x: ((lx - pl.ox) / pl.dw) * cv.width, y: ((ly - pl.oy) / pl.dh) * cv.height, k: cv.width / pl.dw };
 }
@@ -2243,6 +2283,14 @@ function dab(l, cv, q) {
     const g = ctx.createRadialGradient(q.x, q.y, r * (1 - eraser.soft) * 0.999, q.x, q.y, r);
     g.addColorStop(0, "rgba(0,0,0,1)");
     g.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(q.x, q.y, r, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (l.type === "video") {
+    const g = ctx.createRadialGradient(q.x, q.y, r * (1 - eraser.soft) * 0.999, q.x, q.y, r);
+    g.addColorStop(0, "rgba(255,255,255,1)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(q.x, q.y, r, 0, Math.PI * 2);
@@ -2284,24 +2332,29 @@ stage.addEventListener("pointermove", (e) => {
 stage.addEventListener("pointerdown", async (e) => {
   if (!eraser.on || e.button !== 0) return;
   const l = byId(eraser.layerId);
-  if (!l || l.type !== "image") { setEraser(false); return; }
+  if (!l || (l.type !== "image" && l.type !== "video")) { setEraser(false); return; }
   e.preventDefault();
   e.stopPropagation();
-  if (!l.srcOrig) l.srcOrig = l.src;
+  const isVid = l.type === "video";
+  if (!isVid && !l.srcOrig) l.srcOrig = l.src;
   const cv = await eraseCanvases(l);
   let last = cardPt(e);
+  let raf = 0;
+  const live = () => { raf = 0; const slot = svgEl.querySelector(`.vslot[data-vid="${l.id}"]`); if (slot) applyVideoMask(slot, cv.toDataURL("image/png")); };
   dab(l, cv, toImgPx(l, cv, last));
-  strokePreview(l, cv);
+  if (isVid) live(); else strokePreview(l, cv);
   const mv = (ev) => {
     const p = cardPt(ev);
     const d = Math.hypot(p.x - last.x, p.y - last.y), step = Math.max(1, eraser.size / 5);
     for (let t = step; t <= d; t += step) dab(l, cv, toImgPx(l, cv, { x: last.x + ((p.x - last.x) * t) / d, y: last.y + ((p.y - last.y) * t) / d }));
     if (d >= step) last = p;
+    if (isVid && !raf) raf = requestAnimationFrame(live);
   };
   const up = () => {
     window.removeEventListener("pointermove", mv);
     window.removeEventListener("pointerup", up);
-    l.src = cv.toDataURL("image/webp", 0.95);
+    if (isVid) l.mask = cv.toDataURL("image/png");
+    else l.src = cv.toDataURL("image/webp", 0.95);
     overlay.querySelector(".erase-prev")?.remove();
     renderCanvas();
     commit();
@@ -2313,7 +2366,7 @@ stage.addEventListener("pointerdown", async (e) => {
 document.addEventListener("keydown", (e) => {
   if (e.target.closest && e.target.closest("input,textarea,select")) return;
   const l = selLayers()[0];
-  if (e.key.toLowerCase() === "e" && !e.ctrlKey && !e.metaKey && l && l.type === "image" && !l.locked) { e.preventDefault(); setEraser(!(eraser.on && eraser.layerId === l.id), l, "erase"); }
+  if (e.key.toLowerCase() === "e" && !e.ctrlKey && !e.metaKey && l && (l.type === "image" || l.type === "video") && !l.locked) { e.preventDefault(); setEraser(!(eraser.on && eraser.layerId === l.id), l, "erase"); }
   if (!eraser.on) return;
   if (e.key === "[") { eraser.size = Math.max(4, Math.round(eraser.size / 1.2)); updateBrushCursor(); renderInspector(); }
   if (e.key === "]") { eraser.size = Math.min(260, Math.round(eraser.size * 1.2)); updateBrushCursor(); renderInspector(); }
