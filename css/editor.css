@@ -363,3 +363,10 @@ body:not(.erasing) .clone-mark { display: none !important; }
 .exp-video select { background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; color: var(--text); }
 .exp-video .exp-opt { margin-top: 4px; background: #262a4a; border-color: var(--sel); }
 .modal-card { max-height: 92vh; overflow-y: auto; }
+
+/* 🏅 choix de l'emblème de rareté */
+.rar-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 4px 0 10px; }
+.rar-grid button { background: #0d1022; border: 1px solid var(--line); border-radius: 9px; padding: 6px 4px 4px; display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; color: var(--muted); font-size: 10.5px; font-weight: 700; }
+.rar-grid button img { width: 100%; height: 54px; object-fit: contain; }
+.rar-grid button.on { border-color: var(--sel); background: #1c2147; color: #fff; }
+.rar-grid button:hover { border-color: #5a63a8; }

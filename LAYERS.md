@@ -300,3 +300,6 @@ L'ancien Studio (onglet de `index.html`) reste intact ; `index.html` a un lien v
 - **Card maker → Exporter → « 🎥 Vidéo de l'effet parallaxe »** : décor (galerie blanche + reflet, fond sombre, ou carte seule), durée 4–12 s, 1080p / 1440p / 4K, 30 ou 60 i/s. La carte suit un mouvement en « 8 » qui boucle parfaitement ; les calques vidéo restent animés. Rendu image par image, donc jamais de souris. Fichier MP4 (H.264) sur Chrome/Edge, sinon WebM.
 - **Carte holo → « 🎥 Enregistrer une vidéo »** : la scène est recalculée directement (js/holo-rec.js, WebGL) : décor + carte inclinée en 3D avec reflets holo, parallaxe, calques vidéo et reflet au sol. Pas de fenêtre de partage, pas de curseur, seul l'emplacement de la scène est filmé. Mouvement huit / balayage / cercle, 1080p–4K.
 - La vidéo exportée peut être redéposée dans le Card maker comme calque vidéo.
+
+## 🏅 Raretés illustrées
+- 9 emblèmes détourés (C, U, R, RR, SR, SAR, UR, HR, SSR) dans img/rarity/. Le calque « Rareté » est en style « Emblème illustré » par défaut : choix par vignettes dans l’inspecteur. Le style « Classique (texte + lauriers) » reste disponible. Les cartes existantes passent automatiquement aux emblèmes.

@@ -21,6 +21,12 @@ function starPts(cx, cy, R, r, n = 5) {
   }
   return p.join(" ");
 }
+/* ---------- RARETÉS : emblèmes illustrés (img/rarity/*.png, fond transparent) ---------- */
+const RARITIES = ["C", "U", "R", "RR", "SR", "SAR", "UR", "HR", "SSR"];
+const rarityUrl = (r) => "img/rarity/" + (RARITIES.includes(String(r).toUpperCase()) ? String(r).toLowerCase() : "ur") + ".png";
+/* boîte par défaut en bas à droite (centre ≈ ancien badge) */
+const EMBLEM_BOX = (cx = 640, cy = 958) => ({ w: 124, h: 108, x: Math.round((cx - 62) * 10) / 10, y: Math.round((cy - 54) * 10) / 10 });
+
 const GLYPHS = {
   logo: { label: "Logo", svg: "" /* rendu par le moteur avec le logo du projet */ },
   inf: { label: "∞", svg: '<path d="M27 50C27 36 42 36 50 50C58 64 73 64 73 50C73 36 58 36 50 50C42 64 27 64 27 50Z" fill="none" stroke="currentColor" stroke-width="8" stroke-linejoin="round"/>' },
@@ -61,6 +67,7 @@ const MICRO = [
   /* --- Énergie --- */
   ...Object.keys(GLYPHS).map((g) => ({ id: "en-" + g, name: "Énergie " + GLYPHS[g].label, cat: "Énergie", kind: "svg", svg: energyToken(g), w: 41, h: 41 })),
   /* --- Rareté --- */
+  ...["C", "U", "R", "RR", "SR", "SAR", "UR", "HR", "SSR"].map((r) => ({ id: "emb-" + r.toLowerCase(), name: "Emblème " + r, cat: "Rareté", kind: "badge", props: { text: r, look: "emblem" } })),
   { id: "badge-ur", name: "Badge UR", cat: "Rareté", kind: "badge", props: { text: "UR" } },
   { id: "badge-sr", name: "Badge SR", cat: "Rareté", kind: "badge", props: { text: "SR" } },
   { id: "badge-sar", name: "Badge SAR", cat: "Rareté", kind: "badge", props: { text: "SAR" } },
@@ -127,7 +134,7 @@ function baseLayers(o = {}) {
 function footLayers(o = {}) {
   return [
     { type: "text", name: "Numéro", x: 62.7, y: 983.7, text: (o.num || "001/020") + "  ◆", font: "Poppins", size: 19.2, weight: 600, italic: false, color: "#ffffff" },
-    { type: "badge", name: "Rareté", x: 566, y: 946, w: 149, h: 52, text: o.rar || "UR", font: "Poppins", size: 33, color: "#ffffff", laurels: true, laurelColor: "#efe3c8" },
+    Object.assign({ type: "badge", name: "Rareté " + (o.rar || "UR"), look: "emblem", text: o.rar || "UR", font: "Poppins", size: 33, color: "#ffffff", laurels: false, laurelColor: "#efe3c8" }, EMBLEM_BOX()),
   ];
 }
 function attackLayer(name, cost, nm, dmg, yc, glyph = "logo") {
