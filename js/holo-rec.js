@@ -220,7 +220,7 @@
         const { rx, ry } = pose(t);
         const px = Math.min(100, Math.max(0, 50 - rx * 3.5)), py = Math.min(100, Math.max(0, 50 + ry * 3.5));
         compose((px - 50) / 50, (py - 50) / 50);
-        draw3D(cc, cc.width, cc.height, rx, ry, P3, [px / 100, py / 100], box, foilAmt, 0.9);
+        draw3D(cc, cc.width, cc.height, rx, ry, P3, [px / 100, py / 100], box, foilAmt, 0); /* pas de tache de lumière « curseur » dans la vidéo */
         const gx = cardX + cardW / 2 - gc.width / 2, gy = cardY + cardH / 2 - gc.height / 2;
         /* fond */
         if (bg) {
@@ -270,6 +270,26 @@
       };
       planes.forEach((P) => P.video && P.video.play().catch(() => {}));
       frame(0);
+      /* 1er choix : encodage image par image → durée exacte (8 s = 8 s), aucune saccade */
+      const bitrate = q >= 2160 ? 45e6 : q >= 1440 ? 26e6 : 15e6;
+      if (window.VEnc && (await VEnc.pick(W, H, fps, bitrate))) {
+        const vids = planes.filter((P) => P.video).map((P) => P.video);
+        vids.forEach((v) => v.pause());
+        let blob;
+        try {
+          blob = await VEnc.encode({ W, H, fps, dur, bitrate, canvas: out, draw: async (t) => { await VEnc.seek(vids, t); frame(t); }, onProgress: (p) => (msg.textContent = `Encodage… ${Math.round(p * 100)} %`) });
+        } finally { vids.forEach((v) => v.play().catch(() => {})); }
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "carte-holo.mp4";
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 8000);
+        msg.textContent = `✓ Vidéo ${W}×${H} · ${dur} s · ${fps} i/s téléchargée (MP4)`;
+        planes.forEach((P) => P.img && P.img.close && P.img.close());
+        btn.disabled = false;
+        busy = false;
+        return;
+      }
       const stream = out.captureStream(fps);
       const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: q >= 2160 ? 45e6 : q >= 1440 ? 26e6 : 15e6 });
       const chunks = [];

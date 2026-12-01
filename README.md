@@ -75,3 +75,4 @@ licenses/             licences GPL-3.0 des projets d'origine
 ## 🏅 Raretés illustrées
 - 9 emblèmes détourés (C, U, R, RR, SR, SAR, UR, HR, SSR) dans img/rarity/. Le calque « Rareté » est en style « Emblème illustré » par défaut : choix par vignettes dans l’inspecteur. Le style « Classique (texte + lauriers) » reste disponible. Les cartes existantes passent automatiquement aux emblèmes.
 - Plaques gravées (C, U, R, RR, SR, SAR) : style « Plaque gravée ». Emblèmes et plaques ont des curseurs Teinte / Saturation / Luminosité (gardés à l’export).
+- Vidéos encodées image par image (WebCodecs H.264 + mp4-muxer, js/vencode.js) : durée exacte, aucune saccade ; repli MediaRecorder. Plus de tache de lumière qui suit le curseur dans la vidéo holo.

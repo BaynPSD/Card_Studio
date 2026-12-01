@@ -2035,6 +2035,19 @@ async function exportParallaxVideo() {
       ctx.restore();
     };
     frame(0);
+    /* 1er choix : encodage image par image → durée exacte, rendu parfait */
+    const bitrate = q >= 2160 ? 45e6 : q >= 1440 ? 24e6 : 14e6;
+    if (window.VEnc && (await VEnc.pick(W, H, fps, bitrate))) {
+      const vids = plans.filter((P) => P.video).map((P) => videoEls.get(P.video.id)).filter(Boolean);
+      vids.forEach((v) => v.pause());
+      try {
+        const blob = await VEnc.encode({ W, H, fps, dur, bitrate, canvas: cv, draw: async (t) => { await VEnc.seek(vids, t); frame(t); }, onProgress: (p) => (msg.textContent = `Encodage… ${Math.round(p * 100)} %`) });
+        download(blob, fileBase() + "-parallaxe.mp4");
+        msg.textContent = `✓ Vidéo ${W}×${H} · ${dur} s · ${fps} i/s téléchargée (MP4)`;
+      } finally { vids.forEach((v) => v.play().catch(() => {})); }
+      plans.forEach((P) => P.bmp && P.bmp.close && P.bmp.close());
+      return;
+    }
     const stream = cv.captureStream(fps);
     const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: q >= 2160 ? 45e6 : q >= 1440 ? 24e6 : 14e6 });
     const chunks = [];
