@@ -106,7 +106,7 @@ function autoSize(l) {
     l.x += l.w - nw;
     l.w = nw;
     l.h = ic ? Math.max(ic.d, l.size) : l.size;
-  } else if (l.type === "badge" && l.look !== "emblem") {
+  } else if (l.type === "badge" && l.look !== "emblem" && l.look !== "plaque") {
     const lw = l.laurels ? l.h * 0.5 + 2 : 0;
     const inner = Math.max(l.size * 2.82, textW(l.text || "", l.font, l.size, 900, true) + l.size * 0.9);
     const nw = inner + 2 * lw;
@@ -232,8 +232,16 @@ function renderLayer(l, idp, defs) {
       break;
     }
     case "badge": {
-      if (l.look === "emblem") {
-        body = hit + `<image href="${esc(rarityUrl(l.text))}" x="${r2(x)}" y="${r2(y)}" width="${r2(w)}" height="${r2(h)}" preserveAspectRatio="xMidYMid meet"/>`;
+      if (l.look === "emblem" || l.look === "plaque") {
+        const hue = +l.hue || 0, sat = l.sat == null ? 100 : +l.sat, lum = l.lum == null ? 100 : +l.lum;
+        let flt = "";
+        if (hue || sat !== 100 || lum !== 100) {
+          const k = (lum / 100).toFixed(3);
+          defs.push(`<filter id="${idp}-hue-${l.id}" color-interpolation-filters="sRGB"><feColorMatrix type="hueRotate" values="${hue}"/><feColorMatrix type="saturate" values="${(sat / 100).toFixed(3)}"/><feComponentTransfer><feFuncR type="linear" slope="${k}"/><feFuncG type="linear" slope="${k}"/><feFuncB type="linear" slope="${k}"/></feComponentTransfer></filter>`);
+          flt = ` filter="url(#${idp}-hue-${l.id})"`;
+        }
+        const url = l.look === "plaque" ? plaqueUrl(l.text) : rarityUrl(l.text);
+        body = hit + `<image href="${esc(url)}" x="${r2(x)}" y="${r2(y)}" width="${r2(w)}" height="${r2(h)}" preserveAspectRatio="xMidYMid meet"${flt}/>`;
         break;
       }
       const lw = l.laurels ? h * 0.5 : 0, g = l.laurels ? 2 : 0;
@@ -1156,20 +1164,28 @@ function renderInspector() {
       break;
     }
     case "badge": {
-      fSelect(b, "Style", [["emblem", "Emblème illustré"], ["classic", "Classique (texte + lauriers)"]], () => l.look || "classic", (v) => {
+      fSelect(b, "Style", [["emblem", "Emblème illustré"], ["plaque", "Plaque gravée"], ["classic", "Classique (texte + lauriers)"]], () => l.look || "classic", (v) => {
         const cx = l.x + l.w / 2, cy = l.y + l.h / 2;
         l.look = v;
         if (v === "emblem") Object.assign(l, EMBLEM_BOX(cx, cy));
+        else if (v === "plaque") { Object.assign(l, PLAQUE_BOX(cx, cy)); if (!PLAQUES.includes(l.text)) l.text = "SAR"; }
         else Object.assign(l, { w: 149, h: 52, x: cx - 74.5, y: cy - 26 });
       }, true);
-      if (l.look === "emblem") {
-        const g = h(`<div class="rar-grid"></div>`);
-        for (const r of RARITIES) {
-          const bt = h(`<button class="${l.text === r ? "on" : ""}" title="${r}"><img src="${rarityUrl(r)}" alt="${r}"><span>${r}</span></button>`);
+      if (l.look === "emblem" || l.look === "plaque") {
+        const pl = l.look === "plaque";
+        const g = h(`<div class="rar-grid${pl ? " wide" : ""}"></div>`);
+        for (const r of pl ? PLAQUES : RARITIES) {
+          const bt = h(`<button class="${l.text === r ? "on" : ""}" title="${r}"><img src="${pl ? plaqueUrl(r) : rarityUrl(r)}" alt="${r}"><span>${r}</span></button>`);
           bt.onclick = () => { l.text = r; l.name = "Rareté " + r; renderInspector(); renderCanvas(); renderLayersPanel(); commitSoon(); };
           g.appendChild(bt);
         }
         b.appendChild(g);
+        fRange(b, "Teinte", () => +l.hue || 0, (v) => (l.hue = v), -180, 180, 1, (v) => (v > 0 ? "+" : "") + v + "°");
+        fRange(b, "Saturation", () => (l.sat == null ? 100 : l.sat), (v) => (l.sat = v), 0, 200, 1, (v) => v + " %");
+        fRange(b, "Luminosité", () => (l.lum == null ? 100 : l.lum), (v) => (l.lum = v), 40, 160, 1, (v) => v + " %");
+        const rs = h(`<button class="bigbtn">↺ Couleurs d'origine</button>`);
+        rs.onclick = () => { l.hue = 0; l.sat = 100; l.lum = 100; renderInspector(); renderCanvas(); commitSoon(); };
+        b.appendChild(rs);
         break;
       }
       fText(b, "Rareté", () => l.text, (v) => (l.text = v));
@@ -1545,6 +1561,7 @@ function mgPreview(m) {
     const l = withDefaults({ type: "attack", x: 0, y: 0, w: 300, h: 50, cost: m.props.cost, glyph: "logo", text: m.props.name, dmg: m.props.dmg, font: "Poppins", size: 30, color: "#fff", ring: "#e6eefb", iconSize: 36, iconCx: 46, nameX: 108 });
     return `<svg viewBox="-6 -6 312 62">${renderLayer(l, "c", [])}</svg>`;
   }
+  if (m.kind === "badge" && m.props.look === "plaque") return `<img src="${plaqueUrl(m.props.text)}" alt="${m.props.text}" style="max-width:100%;max-height:100%;object-fit:contain">`;
   if (m.kind === "badge" && m.props.look === "emblem") return `<img src="${rarityUrl(m.props.text)}" alt="${m.props.text}" style="max-width:100%;max-height:100%;object-fit:contain">`;
   if (m.kind === "badge") {
     const l = withDefaults({ type: "badge", x: 0, y: 0, w: 149, h: 52, text: m.props.text, font: "Poppins", size: 33, color: "#fff", laurels: m.props.laurels !== false, laurelColor: "#efe3c8" });
@@ -1594,6 +1611,7 @@ function addMicro(m) {
     return addLayer({ type: "attack", name: "Attaque", x: 60, y, w: 608.6, h: 50, cost: m.props.cost, glyph: "logo", text: m.props.name, dmg: m.props.dmg, font: "Poppins", size: 33.1, color: "#ffffff", ring: "#e6eefb", iconSize: 41, iconCx: 54.3, nameX: 147.7 }, false);
   }
   if (m.kind === "rule") return addLayer({ type: "rule", name: "Filet", x: 76.6, y: nextAttackY() - 12, w: 580, h: 3, color: "#e1ebff" }, false);
+  if (m.kind === "badge" && m.props.look === "plaque") return addLayer(Object.assign({ type: "badge", name: "Rareté " + m.props.text, look: "plaque", text: m.props.text, font: "Poppins", size: 33, color: "#ffffff", laurels: false, laurelColor: "#efe3c8" }, PLAQUE_BOX()), false);
   if (m.kind === "badge" && m.props.look === "emblem") return addLayer(Object.assign({ type: "badge", name: "Rareté " + m.props.text, look: "emblem", text: m.props.text, font: "Poppins", size: 33, color: "#ffffff", laurels: false, laurelColor: "#efe3c8" }, EMBLEM_BOX()), false);
   if (m.kind === "badge") return addLayer({ type: "badge", name: "Rareté " + m.props.text, x: 566, y: 946, w: 149, h: 52, text: m.props.text, font: "Poppins", size: 33, color: "#ffffff", laurels: m.props.laurels !== false, laurelColor: "#efe3c8" }, false);
   if (m.kind === "hp") return addLayer({ type: "hp", name: "HP", x: 497, y: 36.5, w: 140, h: 50.4, label: "HP", value: "150", font: "Poppins", size: 50.4, color: "#ffffff", icon: "none" }, false);

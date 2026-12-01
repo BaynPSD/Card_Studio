@@ -24,6 +24,10 @@ function starPts(cx, cy, R, r, n = 5) {
 /* ---------- RARETÉS : emblèmes illustrés (img/rarity/*.png, fond transparent) ---------- */
 const RARITIES = ["C", "U", "R", "RR", "SR", "SAR", "UR", "HR", "SSR"];
 const rarityUrl = (r) => "img/rarity/" + (RARITIES.includes(String(r).toUpperCase()) ? String(r).toLowerCase() : "ur") + ".png";
+/* plaques gravées (img/rarity/plaque-*.png) — C = plaque sans lettre (∞) */
+const PLAQUES = ["C", "U", "R", "RR", "SR", "SAR"];
+const plaqueUrl = (r) => "img/rarity/" + "plaque-" + (PLAQUES.includes(String(r).toUpperCase()) ? String(r).toLowerCase() : "sar") + ".png";
+const PLAQUE_BOX = (cx = 626, cy = 964) => ({ w: 196, h: 86, x: Math.round((cx - 98) * 10) / 10, y: Math.round((cy - 43) * 10) / 10 });
 /* boîte par défaut en bas à droite (centre ≈ ancien badge) */
 const EMBLEM_BOX = (cx = 640, cy = 958) => ({ w: 124, h: 108, x: Math.round((cx - 62) * 10) / 10, y: Math.round((cy - 54) * 10) / 10 });
 
@@ -67,6 +71,7 @@ const MICRO = [
   /* --- Énergie --- */
   ...Object.keys(GLYPHS).map((g) => ({ id: "en-" + g, name: "Énergie " + GLYPHS[g].label, cat: "Énergie", kind: "svg", svg: energyToken(g), w: 41, h: 41 })),
   /* --- Rareté --- */
+  ...["C", "U", "R", "RR", "SR", "SAR"].map((r) => ({ id: "plq-" + r.toLowerCase(), name: "Plaque " + r, cat: "Rareté", kind: "badge", props: { text: r, look: "plaque" } })),
   ...["C", "U", "R", "RR", "SR", "SAR", "UR", "HR", "SSR"].map((r) => ({ id: "emb-" + r.toLowerCase(), name: "Emblème " + r, cat: "Rareté", kind: "badge", props: { text: r, look: "emblem" } })),
   { id: "badge-ur", name: "Badge UR", cat: "Rareté", kind: "badge", props: { text: "UR" } },
   { id: "badge-sr", name: "Badge SR", cat: "Rareté", kind: "badge", props: { text: "SR" } },
