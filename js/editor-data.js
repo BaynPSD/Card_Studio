@@ -112,7 +112,8 @@ const MICRO = [
   { id: "hex", name: "Hexagone", cat: "Déco", kind: "svg", svg: '<polygon points="50,6 88,28 88,72 50,94 12,72 12,28" fill="none" stroke="currentColor" stroke-width="4"/>' },
   { id: "checker", name: "Damier", cat: "Déco", kind: "svg", svg: (() => { let s = ""; for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) if ((i + j) % 2 === 0) s += `<rect x="${5 + i * 15}" y="${5 + j * 15}" width="15" height="15" fill="currentColor"/>`; return s; })() },
   /* --- Cadres --- */
-  { id: "frame-outcome", name: "Cadre Outcome", cat: "Cadres", kind: "frame", src: "img/studio/fond-overlay.webp" },
+  ...["argent", "jaune", "blanc", "noir", "nuit", "rouge", "vert", "violet", "holo", "sansplaque"].map((k) => ({ id: "cf-" + k, name: "Outcome · " + ({ argent: "Argent satiné", jaune: "Classique jaune", blanc: "Classique blanc", noir: "Noir mat", nuit: "Nuit & or", rouge: "Rouge vif", vert: "Vert forêt", violet: "Violet", holo: "Nacre irisée", sansplaque: "Onglet plein" })[k], cat: "Cadres", kind: "cframe", preset: k })),
+  { id: "frame-outcome", name: "Cadre Outcome (image d'origine)", cat: "Cadres", kind: "frame", src: "img/studio/fond-overlay.webp" },
   ...FRAMES.map(([k, n]) => ({ id: "frame-" + k, name: "Cadre " + n, cat: "Cadres", kind: "frame", src: frameUrl(k) })),
   /* --- Technique --- */
   { id: "regmark", name: "Repère d'impression", cat: "Technique", kind: "svg", svg: '<g fill="none" stroke="currentColor" stroke-width="3"><circle cx="50" cy="50" r="24"/><path d="M50 10V90M10 50H90"/></g><circle cx="50" cy="50" r="8" fill="currentColor"/>' },
@@ -138,7 +139,7 @@ function baseLayers(o = {}) {
     { type: "rect", name: "Fond de carte", role: "bg", x: 0, y: 0, w: CARD_W, h: CARD_H, fill: o.bg1 || "#16326c", fill2: o.bg2 || "#08122b", angle: 180, radius: 0, locked: true },
     { type: "image", name: "Illustration", role: "art", x: 0, y: 0, w: CARD_W, h: o.artH || 746, src: o.art || ASSETS.art, fit: "cover", fx: { gray: 0, contrast: 1, bright: 1, sat: 1 } },
     { type: "rect", name: "Fondu bas", role: "fade", x: 0, y: 480, w: CARD_W, h: 558, fill: "rgba(12,27,61,0)", fill2: "#0c1b3d", angle: 180, stops: [0, 0.32], radius: 0 },
-    { type: "image", name: "Cadre argent", role: "frame", x: 0, y: 0, w: CARD_W, h: CARD_H, src: ASSETS.frame, fit: "stretch", locked: true },
+    newCframe("argent"),
     { type: "image", name: "Logo", role: "logo", x: 35.7, y: 17, w: 57, h: 57, src: "{{LOGO}}", fit: "contain", white: true },
     { type: "text", name: "Marque", x: 90.4, y: 37.9, text: o.brand || "Outcome", font: "Poppins", size: 18.4, weight: 600, italic: false, color: "#ffffff" },
     { type: "text", name: "Nom", x: 183.8, y: 30.5, text: o.name || "ALI", font: "Poppins", size: 59.2, weight: 900, italic: true, ls: -0.6, color: NAVY },

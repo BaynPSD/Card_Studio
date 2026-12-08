@@ -7,8 +7,8 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const LS_KEY = "cardstudio.editor.v1";
 const FONTS = ["Poppins", "Montserrat", "Exo 2", "Barlow Condensed", "Anton", "Bebas Neue", "Russo One", "Archivo Black", "Space Grotesk", "JetBrains Mono", "Noto Sans JP"];
-const TYPE_LABEL = { text: "TEXTE", image: "IMAGE", rect: "FORME", ellipse: "FORME", rule: "FILET", svg: "MICROGRAPHIC", attack: "ATTAQUE", badge: "RARETÉ", hp: "HP", token: "ROND", video: "VIDÉO" };
-const TYPE_ICON = { text: "T", image: "🖼", rect: "□", ellipse: "○", rule: "—", svg: "✦", attack: "⚔", badge: "◈", hp: "♥", token: "◉", video: "🎬" };
+const TYPE_LABEL = { text: "TEXTE", image: "IMAGE", rect: "FORME", ellipse: "FORME", rule: "FILET", svg: "MICROGRAPHIC", attack: "ATTAQUE", badge: "RARETÉ", hp: "HP", token: "ROND", video: "VIDÉO", cframe: "CADRE" };
+const TYPE_ICON = { text: "T", image: "🖼", rect: "□", ellipse: "○", rule: "—", svg: "✦", attack: "⚔", badge: "◈", hp: "♥", token: "◉", video: "🎬", cframe: "▢" };
 const GRID = CARD_W / 24;
 
 const svgEl = $("#cardSvg");
@@ -200,6 +200,9 @@ function renderLayer(l, idp, defs) {
       body = hit + `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${h / 2}" fill="url(#${idp}-g-${l.id})"/>`;
       break;
     }
+    case "cframe":
+      body = `<g transform="translate(${x} ${y}) scale(${w / CARD_W} ${h / CARD_H})">${cframeMarkup(l, idp, defs)}</g>`;
+      break;
     case "svg":
       body = hit + `<svg x="${x}" y="${y}" width="${w}" height="${h}" viewBox="${l.vb || "0 0 100 100"}" preserveAspectRatio="none" color="${esc(l.color || "#ffffff")}" overflow="visible">${mgMarkup(l.svg, idp)}</svg>`;
       break;
@@ -1059,15 +1062,15 @@ function renderInspector() {
   if (ls.length === 0) return renderImageLab();
   if (ls.length > 1) return renderMulti(ls);
   const l = ls[0];
-  const titles = { text: "PROPRIÉTÉS TEXTE", attack: "ATTAQUE", hp: "HP", badge: "BADGE DE RARETÉ", image: "IMAGE", rect: "FORME", ellipse: "FORME", rule: "FILET", svg: "MICROGRAPHIC", token: "ROND D'ICÔNE", video: "VIDÉO" };
+  const titles = { text: "PROPRIÉTÉS TEXTE", attack: "ATTAQUE", hp: "HP", badge: "BADGE DE RARETÉ", image: "IMAGE", rect: "FORME", ellipse: "FORME", rule: "FILET", svg: "MICROGRAPHIC", token: "ROND D'ICÔNE", video: "VIDÉO", cframe: "CADRE PERSONNALISABLE" };
   if ((l.type === "image" || l.type === "video") && !l.locked) eraserPanel(l);
   const b = box("✥ " + titles[l.type], l.locked ? "🔒 VERROUILLÉ" : TYPE_LABEL[l.type]);
   if (l.locked) {
-    b.appendChild(h(`<p class="hint">Calque verrouillé : déverrouille-le pour le modifier.</p>`));
+    b.appendChild(h(`<p class="hint">${l.type === "cframe" ? "Position verrouillée — les couleurs restent modifiables ci-dessous." : "Calque verrouillé : déverrouille-le pour le modifier."}</p>`));
     const btn = h(`<button class="bigbtn">🔓 Déverrouiller</button>`);
     btn.onclick = () => toggleLock();
     b.appendChild(btn);
-    if (l.type !== "image") return;
+    if (l.type !== "image" && l.type !== "cframe") return;
   }
   switch (l.type) {
     case "text": {
@@ -1199,6 +1202,11 @@ function renderInspector() {
       break;
     }
     case "image": {
+      if (l.role === "frame") {
+        const cv = h(`<button class="bigbtn">🎨 Passer au cadre personnalisable (couleurs du bord, des onglets, de la plaque)</button>`);
+        cv.onclick = () => { convertFrame(l); };
+        b.appendChild(cv);
+      }
       if (!l.locked) {
         const up = h(`<button class="bigbtn">↑ Remplacer l'image</button>`);
         up.onclick = () => pickImageFor(l);
@@ -1237,6 +1245,27 @@ function renderInspector() {
       fColor(b, "Couleur", () => l.color, (v) => (l.color = v));
       fRange(b, "Épaisseur", () => l.h, (v) => (l.h = v), 1, 12, 0.5, (v) => v + "px");
       break;
+    case "cframe": {
+      const g = h(`<div class="cf-grid"></div>`);
+      for (const [key, pr] of Object.entries(CF_PRESETS)) {
+        const bt = h(`<button title="${pr.label}"><svg viewBox="0 0 747 1038"><g>${cframeMarkup(Object.assign({ id: "pv" + key }, pr), "pv", (window.__cfd = []))}</g><defs>${window.__cfd.join("")}</defs></svg><span>${pr.label}</span></button>`);
+        bt.onclick = () => { applyCframePreset(l, key); renderInspector(); renderCanvas(); commitSoon(); };
+        g.appendChild(bt);
+      }
+      b.appendChild(g);
+      fSelect(b, "Bord", [["metal", "Métal satiné"], ["flat", "Plat · carte classique"], ["pearl", "Nacre irisée"]], () => l.style || "metal", (v) => (l.style = v), true);
+      let r = row(b);
+      fColor(r, "Bord", () => l.border, (v) => (l.border = v));
+      fColor(r, "Filet", () => l.line, (v) => (l.line = v));
+      r = row(b);
+      fColor(r, "Onglet haut", () => l.tab, (v) => (l.tab = v));
+      fColor(r, "Onglet numéro", () => l.foot, (v) => (l.foot = v));
+      fSelect(b, "Plaque du nom", [["light", "Claire (dégradé doux)"], ["color", "Couleur pleine"], ["glass", "Verre translucide"], ["none", "Aucune · onglet plein (nom en blanc)"]], () => l.plate || "light", (v) => { l.plate = v; autoNameColor(l); }, true);
+      if (l.plate !== "none") fColor(b, "Couleur de la plaque", () => l.plateColor, (v) => { l.plateColor = v; autoNameColor(l); });
+      const nm = project.layers.find((x) => x.type === "text" && /^nom$/i.test(x.name || ""));
+      if (nm) fColor(b, "Couleur du nom", () => nm.color, (v) => (nm.color = v));
+      break;
+    }
     case "svg": {
       fColor(b, "Couleur", () => l.color, (v) => (l.color = v));
       const up = h(`<button class="bigbtn">⟨/⟩ Remplacer par mon SVG</button>`);
@@ -1554,6 +1583,7 @@ function arrange(dir) {
 /* ================= bibliothèque ================= */
 let mgCat = "Tout";
 function mgPreview(m) {
+  if (m.kind === "cframe") { const d = []; const mk = cframeMarkup(Object.assign({ id: "lb" + m.preset }, CF_PRESETS[m.preset]), "lb" + m.preset, d); return `<svg viewBox="0 0 747 1038" preserveAspectRatio="xMidYMid meet"><defs>${d.join("")}</defs>${mk}</svg>`; }
   if (m.kind === "frame") return `<img src="${m.src}" alt="" style="max-width:100%;max-height:100%;object-fit:contain">`;
   if (m.kind === "svg") return `<svg viewBox="${m.vb || "0 0 100 100"}" color="${m.color || "currentColor"}" preserveAspectRatio="xMidYMid meet">${mgMarkup(m.svg, "c")}</svg>`;
   const tmp = { project: null };
@@ -1604,6 +1634,15 @@ function nextAttackY() {
   return clamp(last.y + 72, 40, CARD_H - 120);
 }
 function addMicro(m) {
+  if (m.kind === "cframe") {
+    const f = project.layers.find((l) => l.role === "frame");
+    if (f && f.type === "cframe") { applyCframePreset(f, m.preset); select([f.id]); renderCanvas(); renderInspector(); commit(); return; }
+    const nl = withDefaults(newCframe(m.preset));
+    if (f) project.layers.splice(project.layers.indexOf(f), 1, nl);
+    else project.layers.splice(Math.max(0, project.layers.findIndex((l) => l.role === "logo")), 0, nl);
+    applyCframePreset(nl, m.preset);
+    select([nl.id]); renderCanvas(); renderLayersPanel(); commit(); return;
+  }
   if (m.kind === "frame") {
     /* remplace le cadre de la carte (ou l'ajoute au-dessus de l'illustration) */
     const f = project.layers.find((l) => l.role === "frame");
@@ -1687,6 +1726,32 @@ function applyPalette(a, b) {
   }
   render();
   commit();
+}
+/* cadre personnalisable : préréglages + couleur du nom lisible automatiquement */
+function autoNameColor(l) {
+  const nm = project.layers.find((x) => x.type === "text" && /^nom$/i.test(x.name || ""));
+  if (!nm) return;
+  if (l.plate === "none" || l.plate === "glass") nm.color = "#ffffff";
+  else nm.color = cfLum(l.plateColor || "#ffffff") > 0.6 ? cfMix(l.tab || "#16213f", "#000000", 0.2) : "#ffffff";
+}
+function applyCframePreset(l, key) {
+  const pr = CF_PRESETS[key];
+  Object.assign(l, { preset: key, style: pr.style, border: pr.border, tab: pr.tab, foot: pr.foot, plate: pr.plate, plateColor: pr.plateColor, line: pr.line });
+  const nm = project.layers.find((x) => x.type === "text" && /^nom$/i.test(x.name || ""));
+  if (nm) nm.color = pr.nameColor;
+}
+function newCframe(key = "argent") {
+  const l = { type: "cframe", name: "Cadre personnalisable", role: "frame", x: 0, y: 0, w: CARD_W, h: CARD_H, locked: true };
+  const pr = CF_PRESETS[key];
+  return Object.assign(l, { preset: key, style: pr.style, border: pr.border, tab: pr.tab, foot: pr.foot, plate: pr.plate, plateColor: pr.plateColor, line: pr.line });
+}
+function convertFrame(old) {
+  const nl = withDefaults(newCframe("argent"));
+  const i = project.layers.indexOf(old);
+  project.layers.splice(i, 1, nl);
+  const nm = project.layers.find((x) => x.type === "text" && /^nom$/i.test(x.name || ""));
+  if (nm) nm.color = CF_PRESETS.argent.nameColor;
+  select([nl.id]); renderCanvas(); renderLayersPanel(); renderInspector(); commit();
 }
 function shade(hex) {
   const n = parseInt(hex.slice(1), 16);
