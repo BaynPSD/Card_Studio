@@ -11,6 +11,13 @@ const ASSETS = {
   ref: "img/studio/base-card.webp",
 };
 
+/* ---------- cadres épurés (SVG vectoriels, fenêtre transparente) ---------- */
+const FRAMES = [
+  ["argent-fin", "Argent fin"], ["verre", "Verre nacré"], ["nuit-or", "Nuit & or"],
+  ["irise", "Irisé pastel"], ["coins", "Argent à coins"], ["double-filet", "Double filet"],
+];
+const frameUrl = (k) => "img/frames/" + k + ".svg";
+
 /* ---------- glyphes d'énergie (dans une boîte 0..100), currentColor ---------- */
 function starPts(cx, cy, R, r, n = 5) {
   const p = [];
@@ -104,6 +111,9 @@ const MICRO = [
   { id: "arrow", name: "Flèche ↗", cat: "Déco", kind: "svg", svg: GLYPHS.arrow.svg.replace('stroke-width="8"', 'stroke-width="6"') },
   { id: "hex", name: "Hexagone", cat: "Déco", kind: "svg", svg: '<polygon points="50,6 88,28 88,72 50,94 12,72 12,28" fill="none" stroke="currentColor" stroke-width="4"/>' },
   { id: "checker", name: "Damier", cat: "Déco", kind: "svg", svg: (() => { let s = ""; for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) if ((i + j) % 2 === 0) s += `<rect x="${5 + i * 15}" y="${5 + j * 15}" width="15" height="15" fill="currentColor"/>`; return s; })() },
+  /* --- Cadres --- */
+  { id: "frame-outcome", name: "Cadre Outcome", cat: "Cadres", kind: "frame", src: "img/studio/fond-overlay.webp" },
+  ...FRAMES.map(([k, n]) => ({ id: "frame-" + k, name: "Cadre " + n, cat: "Cadres", kind: "frame", src: frameUrl(k) })),
   /* --- Technique --- */
   { id: "regmark", name: "Repère d'impression", cat: "Technique", kind: "svg", svg: '<g fill="none" stroke="currentColor" stroke-width="3"><circle cx="50" cy="50" r="24"/><path d="M50 10V90M10 50H90"/></g><circle cx="50" cy="50" r="8" fill="currentColor"/>' },
   { id: "corners", name: "Coins de visée", cat: "Technique", kind: "svg", svg: '<path d="M8 30V8H30M70 8H92V30M92 70V92H70M30 92H8V70" fill="none" stroke="currentColor" stroke-width="5"/>' },
@@ -134,6 +144,18 @@ function baseLayers(o = {}) {
     { type: "text", name: "Nom", x: 183.8, y: 30.5, text: o.name || "ALI", font: "Poppins", size: 59.2, weight: 900, italic: true, ls: -0.6, color: NAVY },
     { type: "hp", name: "HP", x: 497, y: 36.5, w: 140, h: 50.4, label: "HP", value: o.hp || "150", font: "Poppins", size: 50.4, color: "#ffffff", icon: "none" },
     { type: "token", name: "Rond d'icône", x: 652.5, y: 30.2, w: 59, h: 59, icon: "inf", iconColor: "#45e3c6" },
+  ];
+}
+/* base des modèles épurés : illustration pleine carte, voiles légers haut/bas, cadre vectoriel */
+function epureBase(frame, o = {}) {
+  const top = o.top ?? 0.5, bot = o.bottom ?? 0.72;
+  return [
+    { type: "rect", name: "Fond de carte", role: "bg", x: 0, y: 0, w: CARD_W, h: CARD_H, fill: "#16326c", fill2: "#08122b", angle: 180, radius: 0, locked: true },
+    /* l'illustration par défaut dépasse en bas (sa zone de texte intégrée reste hors carte) */
+    { type: "image", name: "Illustration", role: "art", x: -60, y: 0, w: CARD_W + 120, h: o.art ? CARD_H : 1265, src: o.art || ASSETS.art, fit: "cover", fx: { gray: 0, contrast: 1, bright: 1, sat: 1 } },
+    { type: "rect", name: "Voile haut", role: "fade", x: 0, y: 0, w: CARD_W, h: 190, fill: `rgba(6,12,32,${top})`, fill2: "rgba(6,12,32,0)", angle: 180, radius: 0 },
+    { type: "rect", name: "Voile bas", role: "fade", x: 0, y: 560, w: CARD_W, h: 478, fill: "rgba(6,12,32,0)", fill2: `rgba(6,12,32,${bot})`, angle: 180, stops: [0, 0.7], radius: 0 },
+    { type: "image", name: "Cadre", role: "frame", x: 0, y: 0, w: CARD_W, h: CARD_H, src: frameUrl(frame), fit: "stretch", locked: true },
   ];
 }
 function footLayers(o = {}) {
@@ -186,6 +208,92 @@ const TEMPLATES = [
       ...baseLayers({ name: "ALI", artH: CARD_H, art: ASSETS.art }).filter((l) => l.role !== "fade"),
       { type: "rect", name: "Fondu lisibilité", role: "fade", x: 0, y: 760, w: CARD_W, h: 278, fill: "rgba(8,18,45,0)", fill2: "rgba(8,18,45,.85)", angle: 180, radius: 0 },
       ...footLayers({ num: "020/020", rar: "SAR" }),
+    ],
+  },
+  /* ---------- ÉPURÉS : cadres fins, illustration pleine carte ---------- */
+  {
+    id: "ep-argent", name: "Épuré · Argent", sub: "cadre fin · 1 attaque · texte d'ambiance", num: "06",
+    layers: () => [
+      ...epureBase("argent-fin", { name: "ALI" }),
+      { type: "rect", name: "Étiquette", x: 44, y: 42, w: 136, h: 38, radius: 19, fill: "#f6f7fb", fill2: "#c4c9d4", angle: 180, strokeW: 1.2, stroke: "#7d8597" },
+      { type: "text", name: "Marque", x: 63, y: 51, text: "OUTCOME", font: "Poppins", size: 17, weight: 800, italic: true, ls: 0.5, color: "#1b2340" },
+      { type: "text", name: "Nom", x: 196, y: 33, text: "ALI", font: "Poppins", size: 52, weight: 800, italic: false, color: "#ffffff", shadow: true },
+      { type: "hp", name: "HP", x: 500, y: 38, w: 140, h: 46, label: "HP", value: "150", font: "Poppins", size: 46, color: "#ffffff", icon: "none" },
+      { type: "token", name: "Rond d'icône", x: 652, y: 32, w: 56, h: 56, icon: "inf", iconColor: "#45e3c6" },
+      attackLayer("Attaque", 1, "Prediction", "40", 770),
+      { type: "rule", name: "Filet", x: 60, y: 880, w: 627, h: 2, color: "#e6ebf5" },
+      { type: "text", name: "Texte d'ambiance", x: 300, y: 898, w: 390, wrap: true, lh: 1.3, align: "right", text: "Il lit le marché comme une carte marine, et trace sa route avant les autres.", font: "Poppins", size: 15.5, weight: 400, italic: true, color: "#e9eefa", shadow: true },
+      { type: "text", name: "Numéro", x: 50, y: 975, text: "001/020  ◆", font: "Poppins", size: 16, weight: 600, italic: false, color: "#ffffff", shadow: true },
+      Object.assign({ type: "badge", name: "Rareté SAR", look: "plaque", text: "SAR", font: "Poppins", size: 33, color: "#ffffff", laurels: false, laurelColor: "#efe3c8" }, { x: 170, y: 958, w: 120, h: 53 }),
+    ],
+  },
+  {
+    id: "ep-verre", name: "Épuré · Verre", sub: "nom centré · panneau de verre", num: "07",
+    layers: () => [
+      ...epureBase("verre", { name: "ALI", top: 0.35 }),
+      { type: "text", name: "Nom", x: 0, y: 40, w: CARD_W, align: "center", text: "ALI", font: "Poppins", size: 56, weight: 900, italic: true, ls: -0.5, color: "#ffffff", shadow: true },
+      { type: "text", name: "Marque", x: 0, y: 108, w: CARD_W, align: "center", text: "OUTCOME · HP 150", font: "Poppins", size: 15, weight: 600, italic: false, ls: 3, color: "#eef2fb", shadow: true },
+      { type: "rect", name: "Panneau de verre", x: 42, y: 700, w: 663, h: 238, radius: 26, fill: "rgba(255,255,255,.2)", fill2: "rgba(255,255,255,.07)", angle: 180, strokeW: 1.5, stroke: "rgba(255,255,255,.5)" },
+      attackLayer("Attaque 1", 1, "Prediction", "40", 748),
+      { type: "rule", name: "Filet", x: 82, y: 783, w: 583, h: 2, color: "#ffffff" },
+      attackLayer("Attaque 2", 2, "Outcome", "100", 822),
+      { type: "text", name: "Description", x: 82, y: 868, w: 583, wrap: true, lh: 1.3, text: "A calculated bet, a decisive move.", font: "Poppins", size: 17, weight: 400, italic: true, color: "#f1f4fb" },
+      { type: "text", name: "Numéro", x: 46, y: 962, text: "002/020", font: "Poppins", size: 15, weight: 600, italic: false, color: "#ffffff", shadow: true },
+      Object.assign({ type: "badge", name: "Rareté SSR", look: "emblem", text: "SSR", font: "Poppins", size: 33, color: "#ffffff", laurels: false, laurelColor: "#efe3c8" }, { x: 618, y: 940, w: 84, h: 72 }),
+    ],
+  },
+  {
+    id: "ep-nuit", name: "Épuré · Nuit & or", sub: "cadre sombre · filets dorés · 2 attaques", num: "08",
+    layers: () => [
+      ...epureBase("nuit-or", { name: "JACK" }),
+      { type: "text", name: "Nom", x: 52, y: 40, text: "JACK", font: "Poppins", size: 54, weight: 800, italic: true, color: "#ffffff", shadow: true },
+      { type: "hp", name: "HP", x: 520, y: 44, w: 170, h: 44, label: "HP", value: "140", font: "Poppins", size: 44, color: "#f4dfa4", icon: "none" },
+      { type: "rule", name: "Filet haut", x: 52, y: 112, w: 280, h: 2, color: "#e8c878" },
+      Object.assign(attackLayer("Attaque 1", 1, "Narrative", "40", 748), { ring: "#f1d68e" }),
+      { type: "rule", name: "Filet 1", x: 112, y: 783, w: 553, h: 2, color: "#e8c878" },
+      Object.assign(attackLayer("Attaque 2", 2, "Amplify", "100", 822), { ring: "#f1d68e" }),
+      { type: "rule", name: "Filet 2", x: 76, y: 858, w: 590, h: 2, color: "#e8c878" },
+      { type: "text", name: "Description", x: 84, y: 876, text: "The outcome is inevitable.", font: "Poppins", size: 17, weight: 400, italic: true, color: "#f3e7c4" },
+      { type: "text", name: "Numéro", x: 52, y: 970, text: "004/020  ◆", font: "Poppins", size: 16, weight: 600, italic: false, color: "#f4dfa4" },
+      Object.assign({ type: "badge", name: "Rareté SR", look: "plaque", text: "SR", font: "Poppins", size: 33, color: "#ffffff", laurels: false, laurelColor: "#efe3c8" }, { x: 555, y: 944, w: 140, h: 60 }),
+    ],
+  },
+  {
+    id: "ep-irise", name: "Épuré · Irisé", sub: "pleine illustration · le minimum", num: "09",
+    layers: () => [
+      ...epureBase("irise", { name: "NOVA", bottom: 0.45 }),
+      { type: "text", name: "Nom", x: 48, y: 40, text: "NOVA", font: "Poppins", size: 50, weight: 800, italic: false, color: "#ffffff", shadow: true },
+      { type: "hp", name: "HP", x: 520, y: 44, w: 175, h: 42, label: "HP", value: "120", font: "Poppins", size: 42, color: "#ffffff", icon: "none" },
+      { type: "text", name: "Texte d'ambiance", x: 48, y: 900, w: 460, wrap: true, lh: 1.3, text: "Là où la lumière se plie, les rêves prennent forme.", font: "Poppins", size: 16, weight: 400, italic: true, color: "#ffffff", shadow: true },
+      { type: "text", name: "Numéro", x: 48, y: 972, text: "020/020", font: "Poppins", size: 15, weight: 600, italic: false, color: "#ffffff", shadow: true },
+      Object.assign({ type: "badge", name: "Rareté SAR", look: "emblem", text: "SAR", font: "Poppins", size: 33, color: "#ffffff", laurels: false, laurelColor: "#efe3c8" }, { x: 590, y: 900, w: 120, h: 104 }),
+    ],
+  },
+  {
+    id: "ep-coins", name: "Épuré · Coins", sub: "grand nom en bas · affiche", num: "10",
+    layers: () => [
+      ...epureBase("coins", { name: "ALI", bottom: 0.75 }),
+      { type: "hp", name: "HP", x: 520, y: 52, w: 170, h: 42, label: "HP", value: "150", font: "Poppins", size: 42, color: "#ffffff", icon: "none" },
+      { type: "text", name: "Marque", x: 58, y: 812, text: "OUTCOME — TRUST", font: "Poppins", size: 15, weight: 700, italic: false, ls: 3, color: "#dfe6f6", shadow: true },
+      { type: "text", name: "Nom", x: 54, y: 832, text: "ALI", font: "Poppins", size: 96, weight: 900, italic: true, ls: -2, color: "#ffffff", shadow: true },
+      { type: "rule", name: "Filet", x: 58, y: 945, w: 300, h: 2, color: "#e6ebf5" },
+      { type: "text", name: "Numéro", x: 58, y: 960, text: "001/020  ◆", font: "Poppins", size: 15, weight: 600, italic: false, color: "#ffffff", shadow: true },
+      Object.assign({ type: "badge", name: "Rareté UR", look: "emblem", text: "UR", font: "Poppins", size: 33, color: "#ffffff", laurels: false, laurelColor: "#efe3c8" }, { x: 586, y: 890, w: 118, h: 104 }),
+    ],
+  },
+  {
+    id: "ep-filet", name: "Épuré · Double filet", sub: "cadre aérien · 2 attaques compactes", num: "11",
+    layers: () => [
+      ...epureBase("double-filet", { name: "ALI" }),
+      { type: "text", name: "Nom", x: 52, y: 42, text: "ALI", font: "Poppins", size: 52, weight: 900, italic: true, color: "#ffffff", shadow: true },
+      { type: "hp", name: "HP", x: 500, y: 46, w: 140, h: 44, label: "HP", value: "110", font: "Poppins", size: 44, color: "#ffffff", icon: "none" },
+      { type: "token", name: "Rond d'icône", x: 650, y: 40, w: 52, h: 52, icon: "inf", iconColor: "#45e3c6" },
+      Object.assign(attackLayer("Attaque 1", 1, "Trust", "40", 790), { size: 28, iconSize: 34, iconCx: 50, nameX: 120 }),
+      Object.assign(attackLayer("Attaque 2", 2, "Protect", "100", 846), { size: 28, iconSize: 34, iconCx: 50, nameX: 120 }),
+      { type: "rule", name: "Filet", x: 60, y: 888, w: 627, h: 2, color: "#e6ebf5" },
+      { type: "text", name: "Description", x: 64, y: 904, text: "Higher Focus", font: "Poppins", size: 15, weight: 400, italic: true, color: "#e9eefa", shadow: true },
+      { type: "text", name: "Numéro", x: 52, y: 972, text: "002/020  ◆", font: "Poppins", size: 15, weight: 600, italic: false, color: "#ffffff", shadow: true },
+      Object.assign({ type: "badge", name: "Rareté RR", look: "plaque", text: "RR", font: "Poppins", size: 33, color: "#ffffff", laurels: false, laurelColor: "#efe3c8" }, { x: 560, y: 946, w: 136, h: 58 }),
     ],
   },
   {

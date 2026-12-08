@@ -1554,6 +1554,7 @@ function arrange(dir) {
 /* ================= bibliothèque ================= */
 let mgCat = "Tout";
 function mgPreview(m) {
+  if (m.kind === "frame") return `<img src="${m.src}" alt="" style="max-width:100%;max-height:100%;object-fit:contain">`;
   if (m.kind === "svg") return `<svg viewBox="${m.vb || "0 0 100 100"}" color="${m.color || "currentColor"}" preserveAspectRatio="xMidYMid meet">${mgMarkup(m.svg, "c")}</svg>`;
   const tmp = { project: null };
   void tmp;
@@ -1603,6 +1604,12 @@ function nextAttackY() {
   return clamp(last.y + 72, 40, CARD_H - 120);
 }
 function addMicro(m) {
+  if (m.kind === "frame") {
+    /* remplace le cadre de la carte (ou l'ajoute au-dessus de l'illustration) */
+    const f = project.layers.find((l) => l.role === "frame");
+    if (f) { f.src = m.src; f.name = m.name; select([f.id]); renderCanvas(); renderLayersPanel(); commit(); return; }
+    return addLayer({ type: "image", name: m.name, role: "frame", x: 0, y: 0, w: CARD_W, h: CARD_H, src: m.src, fit: "stretch", locked: true });
+  }
   if (m.kind === "svg") return addLayer({ type: "svg", name: m.name, mg: m.id, svg: m.svg, vb: m.vb || "0 0 100 100", w: m.w || 70, h: m.h || 70, color: m.color || "#ffffff" });
   if (m.kind === "attack") {
     const y = nextAttackY();
