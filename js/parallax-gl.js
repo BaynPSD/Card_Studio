@@ -40,17 +40,19 @@
       in vec2 aPos;
       uniform mat4 uMvp;
       uniform float uDepth, uDepth2, uCardAspect, uDistance;
-      uniform vec4 uRect;
+      uniform vec4 uMesh;
+      uniform vec2 uGrad;
       uniform float uBleedX, uBleedY, uIsBleed;
       out vec2 vUv;
       out vec2 vCard;
       out float vZ;
       void main() {
-        float row = smoothstep(0.0, 1.0, aPos.y);
+        vec2 meshCard = mix(uMesh.xy, uMesh.zw, aPos);
+        float row = smoothstep(uGrad.x, max(uGrad.y, uGrad.x + 0.001), meshCard.y);
         float z = mix(uDepth, uDepth2, row);
         float scale = (uDistance - z) / uDistance;
-        vec2 card = uRect.xy + aPos * uRect.zw;
-        vec2 uv = aPos;
+        vec2 card = meshCard;
+        vec2 uv = uIsBleed > 0.5 ? aPos : meshCard;
         if (uIsBleed > 0.5) {
           card = vec2(uv.x * (1.0 + 2.0 * uBleedX) - uBleedX,
                       uv.y * (1.0 + 2.0 * uBleedY) - uBleedY);
@@ -65,7 +67,9 @@
     fragment: `#version 300 es
       precision highp float;
       uniform sampler2D uTex;
+      uniform vec4 uRect;
       uniform float uOpacity, uBias, uMask, uOutsideOnly, uAdditive;
+      uniform float uTime, uWarp, uTw, uPulse;
       uniform float uRadiusX, uRadiusY;
       in vec2 vUv;
       in vec2 vCard;
@@ -79,7 +83,19 @@
           if (roundedBox(vCard, vec2(1.0), vec2(uRadiusX, uRadiusY)) > 0.0) discard;
         }
         if (uOutsideOnly > 0.5 && vCard.x >= 0.0 && vCard.x <= 1.0 && vCard.y >= 0.0 && vCard.y <= 1.0) discard;
-        vec4 c = texture(uTex, vUv, uBias);
+        vec2 uv = vUv;
+        if (uWarp > 0.0) {
+          uv.x += uWarp * sin(uv.y * 13.0 + uTime * 0.45 + sin(uv.x * 7.0 - uTime * 0.31) * 1.6);
+          uv.y += uWarp * 0.6 * sin(uv.x * 11.0 - uTime * 0.38 + cos(uv.y * 6.0 + uTime * 0.23) * 1.4);
+        }
+        vec2 texUv = (uv - uRect.xy) / max(uRect.zw - uRect.xy, vec2(0.0001));
+        vec4 c = texture(uTex, clamp(texUv, 0.0, 1.0), uBias);
+        if (uTw > 0.0) {
+          float h = fract(sin(dot(floor(vUv * vec2(150.0, 209.0)), vec2(127.1, 311.7))) * 43758.5453);
+          float f = 0.3 + 0.7 * (0.5 + 0.5 * sin(uTime * (1.1 + h * 3.6) + h * 60.0));
+          c *= mix(1.0, f, uTw * step(0.3, h));
+        }
+        c *= 1.0 + uPulse * (0.5 + 0.5 * sin(uTime * 1.6));
         if (c.a < 0.5) discard;
         c.a *= uOpacity;
         outColor = c;
@@ -189,7 +205,13 @@
     const pop = sourceLayers.find((L) => L.outsideOnly || (L.bleed && L.names?.some((n) => /m[eè]che|pop.?out/i.test(n))));
     const planes = MONOLITHE_PLANES.map(([file, rect, depth, depth2, grad0, grad1, opacity, blend]) => file === "particules_atlas.webp"
       ? { particles: true, depth, depth2, opacity, count: 2075, particleDataUrl: "img/monolithe/particules.json", preset: "monolithe-particles" }
-      : { url: `img/monolithe/${file}`, rect: { x: rect[0], y: rect[1], w: rect[2] - rect[0], h: rect[3] - rect[1] }, depth, depth2, opacity, blend: blend || "normal", preset: "monolithe", grad: [grad0, grad1] });
+      : (() => {
+        const r = { x: rect[0], y: rect[1], w: rect[2] - rect[0], h: rect[3] - rect[1] };
+        const warp = file === "09_nuages.webp" ? 0.012 : file === "08_brume.webp" ? 0.009 : file === "05_halo.webp" ? 0.004 : 0;
+        const tw = file === "03_etoiles_loin.webp" ? 0.55 : file === "04_etoiles_proches.webp" ? 0.42 : 0;
+        const pulse = file === "07_lueur_symbole.webp" ? 0.18 : 0;
+        return { url: `img/monolithe/${file}`, rect: r, mesh: r, texRect: r, depth, depth2, opacity, blend: blend || "normal", preset: "monolithe", grad: [grad0, grad1], warp, tw, pulse };
+      })());
     const out = [...planes];
     if (frame) out.push({ ...frame, depth: 0, depth2: 0, bleed: null, preset: "monolithe-frame" });
     if (pop) out.push({ ...pop, depth: 0, depth2: 0, preset: "monolithe-pop" });
@@ -286,8 +308,8 @@
         if (state.dead) return;
         const dt = Math.min(0.05, Math.max(0.001, (now - state.last) / 1000)); state.last = now;
         const idle = Math.abs(state.targetX) + Math.abs(state.targetY) < 0.002;
-        const orbit = idle ? Math.sin(now * 0.00022) * 0.008 : 0;
-        const tx = state.targetX + orbit, ty = state.targetY + Math.cos(now * 0.00019) * (idle ? 0.004 : 0);
+        const orbit = idle ? Math.sin(now * 0.00022) * 0.035 : 0;
+        const tx = state.targetX + orbit, ty = state.targetY + Math.cos(now * 0.00019) * (idle ? 0.022 : 0);
         const k = 38, damp = 9.5;
         state.x += (tx - state.x) * Math.min(1, dt * k / damp); state.y += (ty - state.y) * Math.min(1, dt * k / damp);
         const dpr = Math.min(MAX_DPR, devicePixelRatio || 1) * state.scale;
@@ -302,11 +324,15 @@
         gl.useProgram(lp); gl.bindVertexArray(mesh.vao); gl.uniformMatrix4fv(lu.uMvp, false, mvp); gl.uniform1f(lu.uCardAspect, CARD_ASPECT); gl.uniform1f(lu.uDistance, D); gl.uniform1i(lu.uTex, 0);
         const draw = (P, depthOnly) => {
           const L = P.L, d = ((L.depth || 0) * state.amount / 100) * DEPTH_SCALE, d2 = ((L.depth2 ?? L.depth ?? 0) * state.amount / 100) * DEPTH_SCALE;
-          const r = L.rect || { x: 0, y: 0, w: 1, h: 1 }, b = L.bleed || { x: 0, y: 0 };
+          const full = { x: 0, y: 0, w: 1, h: 1 };
+          const meshRect = L.mesh || L.rect || full;
+          const texRect = L.texRect || (L.mesh ? L.rect : full);
+          const b = L.bleed || { x: 0, y: 0 };
           gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, P.tex);
           if (P.video && P.video.readyState >= 2) { gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, P.video); }
-          gl.uniform4f(lu.uRect, r.x, r.y, r.w, r.h); gl.uniform1f(lu.uDepth, d); gl.uniform1f(lu.uDepth2, d2); gl.uniform1f(lu.uBleedX, b.x || 0); gl.uniform1f(lu.uBleedY, b.y || 0); gl.uniform1f(lu.uIsBleed, L.bleed ? 1 : 0);
-          gl.uniform1f(lu.uOpacity, depthOnly ? 1 : (L.opacity ?? 1)); gl.uniform1f(lu.uBias, Math.min(4, Math.abs(d) * 5)); gl.uniform1f(lu.uMask, L.bleed ? 0 : 1); gl.uniform1f(lu.uOutsideOnly, L.outsideOnly ? 1 : 0); gl.uniform1f(lu.uRadiusX, 0.066); gl.uniform1f(lu.uRadiusY, 0.055);
+          gl.uniform4f(lu.uMesh, meshRect.x, meshRect.y, meshRect.x + meshRect.w, meshRect.y + meshRect.h); gl.uniform2f(lu.uGrad, L.grad?.[0] ?? 0, L.grad?.[1] ?? 1);
+          gl.uniform4f(lu.uRect, texRect.x, texRect.y, texRect.w, texRect.h); gl.uniform1f(lu.uDepth, d); gl.uniform1f(lu.uDepth2, d2); gl.uniform1f(lu.uBleedX, b.x || 0); gl.uniform1f(lu.uBleedY, b.y || 0); gl.uniform1f(lu.uIsBleed, L.bleed ? 1 : 0);
+          gl.uniform1f(lu.uOpacity, depthOnly ? 1 : (L.opacity ?? 1)); gl.uniform1f(lu.uBias, Math.min(4, Math.abs(d) * 5)); gl.uniform1f(lu.uMask, L.bleed ? 0 : 1); gl.uniform1f(lu.uOutsideOnly, L.outsideOnly ? 1 : 0); gl.uniform1f(lu.uRadiusX, 0.066); gl.uniform1f(lu.uRadiusY, 0.055); gl.uniform1f(lu.uTime, now / 1000); gl.uniform1f(lu.uWarp, reduced() ? 0 : (L.warp || 0)); gl.uniform1f(lu.uTw, reduced() ? 0 : (L.tw || 0)); gl.uniform1f(lu.uPulse, reduced() ? 0 : (L.pulse || 0));
           gl.uniform1f(lu.uAdditive, L.blend === "screen" || L.blend === "plus-lighter" ? 1 : 0);
           gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_INT, 0);
         };

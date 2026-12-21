@@ -2147,7 +2147,13 @@ card.addEventListener("dblclick", (e) => {
       document.querySelector('.tab[data-tab="card"]').click();
       setCmShape(true);
       setSlotFile("card", flat);
-      if (pack && pack.layers && pack.layers.length) setParallaxStack(pack.layers, pack.amount ?? 1, pack.preset || null);
+      if (pack && pack.layers && pack.layers.length) {
+        /* Les anciens packs Monolithe n'avaient pas encore de champ preset.
+           On les reconnaît par le nom de la vidéo pour éviter de rester sur
+           l'ancien empilement CSS après une mise à jour du site. */
+        const legacyMonolithe = pack.layers.some((L) => [...(L.names || []), ...(L.roles || [])].some((v) => /monolithe/i.test(v)));
+        setParallaxStack(pack.layers, pack.amount ?? 1, pack.preset || (legacyMonolithe ? "monolithe" : null));
+      }
       history.replaceState(null, "", location.pathname);
     } catch (e) { console.warn("import éditeur", e); }
   }, 300);
