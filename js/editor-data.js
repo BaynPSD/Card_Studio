@@ -11,12 +11,30 @@ const ASSETS = {
   ref: "img/studio/base-card.webp",
 };
 
-/* ---------- cadres épurés (SVG vectoriels, fenêtre transparente) ---------- */
+/* ---------- cadres Candle générés (PNG transparents, un shot par cadre) ---------- */
 const FRAMES = [
-  ["argent-fin", "Argent fin"], ["verre", "Verre nacré"], ["nuit-or", "Nuit & or"],
-  ["irise", "Irisé pastel"], ["coins", "Argent à coins"], ["double-filet", "Double filet"],
+  ["candle-shot-01-vigne.png", "Candle · Shot 01 · Vigne"],
+  ["candle-shot-02-lames.png", "Candle · Shot 02 · Lames"],
+  ["candle-shot-03-portail.png", "Candle · Shot 03 · Portail"],
+  ["candle-shot-04-orbite.png", "Candle · Shot 04 · Orbite"],
+  ["candle-shot-05-verre.png", "Candle · Shot 05 · Verre"],
+  ["candle-shot-06-nocturne.png", "Candle · Shot 06 · Nocturne"],
+  ["candle-shot-07-vortex.png", "Candle · Shot 07 · Vortex"],
+  ["candle-shot-08-brume.png", "Candle · Shot 08 · Brume"],
+  ["candle-shot-09-signal.png", "Candle · Shot 09 · Signal"],
+  ["candle-shot-10-filament.png", "Candle · Shot 10 · Filament"],
+  ["candle-clean-01-monoline.png", "Candle · Clean 01 · Monoline"],
+  ["candle-clean-02-lames.png", "Candle · Clean 02 · Lames"],
+  ["candle-clean-03-verre.png", "Candle · Clean 03 · Verre"],
+  ["candle-clean-04-signal.png", "Candle · Clean 04 · Signal"],
+  ["candle-clean-05-arc.png", "Candle · Clean 05 · Arc"],
+  ["candle-clean-06-plasma.png", "Candle · Clean 06 · Plasma"],
+  ["candle-clean-07-ruban.png", "Candle · Clean 07 · Ruban"],
+  ["candle-clean-08-portail.png", "Candle · Clean 08 · Portail"],
+  ["candle-clean-09-tech.png", "Candle · Clean 09 · Tech"],
+  ["candle-clean-10-filament.png", "Candle · Clean 10 · Filament"],
 ];
-const frameUrl = (k) => "img/frames/" + k + ".svg";
+const frameUrl = (k) => "img/frames/" + k;
 
 /* ---------- glyphes d'énergie (dans une boîte 0..100), currentColor ---------- */
 function starPts(cx, cy, R, r, n = 5) {
