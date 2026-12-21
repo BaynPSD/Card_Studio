@@ -2147,7 +2147,7 @@ card.addEventListener("dblclick", (e) => {
       document.querySelector('.tab[data-tab="card"]').click();
       setCmShape(true);
       setSlotFile("card", flat);
-      if (pack && pack.layers && pack.layers.length > 1) setParallaxStack(pack.layers, pack.amount ?? 1);
+      if (pack && pack.layers && pack.layers.length) setParallaxStack(pack.layers, pack.amount ?? 1);
       history.replaceState(null, "", location.pathname);
     } catch (e) { console.warn("import éditeur", e); }
   }, 300);
