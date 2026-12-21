@@ -5,7 +5,10 @@
   "use strict";
 
   const CARD_ASPECT = 1038 / 747;
-  const DEPTH_SCALE = 0.34;
+  /* Échelle du moteur de référence : 0 = plan du cadre, ±0.9 = profondeur
+     maximale. Cette amplitude rend le décalage visible sans sortir de la
+     marge de 7 % autour de la carte. */
+  const DEPTH_SCALE = 0.9;
   const MARGIN = 0.07;
   const MAX_DPR = 2;
   const reduced = () => !!window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -141,14 +144,56 @@
 
   async function imageSource(blob) {
     if (typeof ImageBitmap !== "undefined" && blob instanceof ImageBitmap) return blob;
+    if (typeof blob === "string") blob = await fetch(new URL(blob, location.href)).then((r) => { if (!r.ok) throw Error(`Asset ${r.status}`); return r.blob(); });
     if (window.createImageBitmap) return createImageBitmap(blob);
     return new Promise((resolve, reject) => { const im = new Image(); im.onload = () => resolve(im); im.onerror = reject; im.src = URL.createObjectURL(blob); });
   }
 
-  function makeParticles(count) {
-    const a = new Float32Array(Math.max(80, count || 700) * 3);
-    for (let i = 0; i < a.length; i += 3) { a[i] = Math.random() - 0.5; a[i + 1] = Math.random() - 0.5; a[i + 2] = ((Math.random() * 2) - 1) * DEPTH_SCALE; }
+  function makeParticles(count, atlasData) {
+    const source = Array.isArray(atlasData) && atlasData.length ? atlasData : null;
+    const n = source ? Math.min(source.length, count || source.length) : Math.max(80, count || 700);
+    const a = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      if (source) {
+        const p = source[i];
+        /* particules.json est en coordonnées carte (origine haut-gauche).
+           On conserve leurs positions et leurs profondeurs au lieu de
+           recréer une poussière aléatoire qui ne correspond pas à l'illustration. */
+        a[i * 3] = p[0] - 0.5;
+        a[i * 3 + 1] = 0.5 - p[1];
+        a[i * 3 + 2] = Math.max(-DEPTH_SCALE, Math.min(DEPTH_SCALE, (p[8] - 0.5) * DEPTH_SCALE));
+      } else {
+        a[i * 3] = Math.random() - 0.5;
+        a[i * 3 + 1] = Math.random() - 0.5;
+        a[i * 3 + 2] = ((Math.random() * 2) - 1) * DEPTH_SCALE;
+      }
+    }
     return a;
+  }
+
+  const MONOLITHE_PLANES = [
+    ["01_fond.webp", [0, 0, 1, 1], -50, -40, 0, 1, 1],
+    ["02_nebuleuse.webp", [0, 0, 1, 0.58383], -42, -42, 0, 1, 1],
+    ["03_etoiles_loin.webp", [0, 0, 1, 0.48057], -36, -36, 0, 1, 0.8],
+    ["04_etoiles_proches.webp", [0.01061, 0, 1, 0.48079], -25, -25, 0, 1, 0.9],
+    ["05_halo.webp", [0.20047, 0.09037, 0.81958, 0.72255], -3, -3, 0, 1, 0.85],
+    ["06_monolithe.webp", [0.39564, 0.21875, 0.62412, 0.75465], 0, 0, 0, 1, 1],
+    ["07_lueur_symbole.webp", [0.37117, 0.34333, 0.65419, 0.52238], 0, 0, 0, 1, 1, "screen"],
+    ["08_brume.webp", [0.21226, 0.5209, 0.8066, 0.91892], 6, 16, 0.549, 0.7812, 0.92],
+    ["09_nuages.webp", [0, 0.51605, 1, 1], 16, 55, 0.5173, 1, 0.94],
+    ["particules_atlas.webp", [0, 0.39548, 1, 1], 8, 60, 0.4012, 1, 0.55],
+  ];
+  function makePresetLayers(name, sourceLayers) {
+    if (name !== "monolithe") return sourceLayers.map((L) => ({ ...L }));
+    const frame = sourceLayers.find((L) => L.roles?.includes("frame"));
+    const pop = sourceLayers.find((L) => L.outsideOnly || (L.bleed && L.names?.some((n) => /m[eè]che|pop.?out/i.test(n))));
+    const planes = MONOLITHE_PLANES.map(([file, rect, depth, depth2, grad0, grad1, opacity, blend]) => file === "particules_atlas.webp"
+      ? { particles: true, depth, depth2, opacity, count: 2075, particleDataUrl: "img/monolithe/particules.json", preset: "monolithe-particles" }
+      : { url: `img/monolithe/${file}`, rect: { x: rect[0], y: rect[1], w: rect[2] - rect[0], h: rect[3] - rect[1] }, depth, depth2, opacity, blend: blend || "normal", preset: "monolithe", grad: [grad0, grad1] });
+    const out = [...planes];
+    if (frame) out.push({ ...frame, depth: 0, depth2: 0, bleed: null, preset: "monolithe-frame" });
+    if (pop) out.push({ ...pop, depth: 0, depth2: 0, preset: "monolithe-pop" });
+    return out;
   }
 
   let mounted = null;
@@ -177,12 +222,21 @@
       const loc = gl.getAttribLocation(lp, "aPos");
       gl.bindVertexArray(mesh.vao); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
       const ploc = gl.getAttribLocation(pp, "aParticle");
-      const particles = layers.filter((l) => l.particles || l.type === "particles").map((l) => ({ l, data: makeParticles(l.count || l.particleCount) }));
+      const particleLayers = layers.filter((l) => l.particles || l.type === "particles");
+      const particleData = new Map();
+      await Promise.all(particleLayers.map(async (L) => {
+        if (!L.particleDataUrl) return;
+        try {
+          const response = await fetch(new URL(L.particleDataUrl, location.href));
+          if (response.ok) particleData.set(L, await response.json());
+        } catch (e) { /* les particules générées restent un repli sûr */ }
+      }));
+      const particles = particleLayers.map((l) => ({ l, data: makeParticles(l.count || l.particleCount, particleData.get(l)) }));
       const pb = gl.createBuffer();
       const prepared = [];
       for (const L of layers) {
         if (L.particles || L.type === "particles") continue;
-        if (!L.blob && !L.video) continue;
+        if (!L.blob && !L.video && !L.url) continue;
         const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -192,7 +246,7 @@
           video = document.createElement("video"); video.muted = true; video.loop = L.loop !== false; video.playsInline = true; video.autoplay = true;
           video.src = URL.createObjectURL(L.video); await new Promise((resolve) => { video.addEventListener("loadeddata", resolve, { once: true }); video.addEventListener("error", resolve, { once: true }); video.load(); });
           video.playbackRate = L.speed || 1; video.play().catch(() => {}); source = video;
-        } else source = await imageSource(L.blob);
+        } else source = await imageSource(L.blob || L.url);
         if (!source) continue;
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source); gl.generateMipmap(gl.TEXTURE_2D);
         prepared.push({ L, tex, source, video });
@@ -200,13 +254,24 @@
       if (!prepared.length && !particles.length) { canvas.remove(); return false; }
       const state = { canvas, gl, lp, pp, lu, pu, mesh, prepared, particles, pb, front, card, amount: amount ?? 1, maxBleedX, maxBleedY, targetX: 0, targetY: 0, x: 0, y: 0, last: performance.now(), lastFps: performance.now(), frames: 0, scale: 1, raf: 0, dead: false };
       mounted = state;
+      if (layers.some((L) => L.preset === "monolithe" || L.preset === "monolithe-frame")) {
+        const shock = () => {
+          if (state.dead) return;
+          front.classList.remove("plx-shock");
+          void front.offsetWidth;
+          front.classList.add("plx-shock");
+          setTimeout(() => front.classList.remove("plx-shock"), 1200);
+        };
+        state.shockTimer = setInterval(shock, 7000);
+        setTimeout(shock, 1400);
+      }
       /* .card__front est volontairement pointer-events:none dans le moteur
          holo. Écouter le rotator est indispensable pour que la caméra WebGL
          suive réellement la souris/tactile. */
       const inputTarget = document.getElementById("rotator") || front;
-      const move = (e) => { const r = inputTarget.getBoundingClientRect(); state.targetX = ((e.clientX - r.left) / r.width - 0.5) * 0.16; state.targetY = ((e.clientY - r.top) / r.height - 0.5) * 0.16; };
+      const move = (e) => { const r = inputTarget.getBoundingClientRect(); state.targetX = ((e.clientX - r.left) / r.width - 0.5) * 0.22; state.targetY = ((e.clientY - r.top) / r.height - 0.5) * 0.22; };
       const leave = () => { state.targetX = 0; state.targetY = 0; };
-      const orient = (e) => { if (typeof e.gamma === "number") { state.targetX = Math.max(-0.16, Math.min(0.16, e.gamma / 45)); state.targetY = Math.max(-0.16, Math.min(0.16, (e.beta || 0) / 55)); } };
+      const orient = (e) => { if (typeof e.gamma === "number") { state.targetX = Math.max(-0.22, Math.min(0.22, e.gamma / 36)); state.targetY = Math.max(-0.22, Math.min(0.22, (e.beta || 0) / 45)); } };
       const enableGyro = async () => {
         try {
           if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") await DeviceOrientationEvent.requestPermission();
@@ -216,7 +281,7 @@
       };
       inputTarget.addEventListener("pointermove", move); inputTarget.addEventListener("pointerleave", leave);
       inputTarget.addEventListener("pointerdown", enableGyro, { once: true });
-      state.cleanup = () => { inputTarget.removeEventListener("pointermove", move); inputTarget.removeEventListener("pointerleave", leave); inputTarget.removeEventListener("pointerdown", enableGyro); if (state.gyro) window.removeEventListener("deviceorientation", orient); prepared.forEach((p) => { if (p.video) { p.video.pause(); URL.revokeObjectURL(p.video.src); } gl.deleteTexture(p.tex); }); canvas.remove(); };
+      state.cleanup = () => { inputTarget.removeEventListener("pointermove", move); inputTarget.removeEventListener("pointerleave", leave); inputTarget.removeEventListener("pointerdown", enableGyro); if (state.gyro) window.removeEventListener("deviceorientation", orient); if (state.shockTimer) clearInterval(state.shockTimer); front.classList.remove("plx-shock"); prepared.forEach((p) => { if (p.video) { p.video.pause(); URL.revokeObjectURL(p.video.src); } gl.deleteTexture(p.tex); }); canvas.remove(); };
       const render = (now) => {
         if (state.dead) return;
         const dt = Math.min(0.05, Math.max(0.001, (now - state.last) / 1000)); state.last = now;
@@ -259,5 +324,5 @@
   }
 
   function unmount() { if (!mounted) return; mounted.dead = true; cancelAnimationFrame(mounted.raf); try { mounted.cleanup?.(); } catch (e) {} mounted = null; }
-  window.CardParallaxGL = { mount, unmount };
+  window.CardParallaxGL = { mount, unmount, makePresetLayers };
 })();

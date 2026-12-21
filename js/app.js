@@ -2147,7 +2147,7 @@ card.addEventListener("dblclick", (e) => {
       document.querySelector('.tab[data-tab="card"]').click();
       setCmShape(true);
       setSlotFile("card", flat);
-      if (pack && pack.layers && pack.layers.length) setParallaxStack(pack.layers, pack.amount ?? 1);
+      if (pack && pack.layers && pack.layers.length) setParallaxStack(pack.layers, pack.amount ?? 1, pack.preset || null);
       history.replaceState(null, "", location.pathname);
     } catch (e) { console.warn("import éditeur", e); }
   }, 300);
@@ -2161,7 +2161,7 @@ function setCmShape(on) {
 }
 
 /* ---------- 🧿 parallaxe multicouche (plans envoyés par le Card maker) ---------- */
-function setParallaxStack(layers, amount = 1) {
+function setParallaxStack(layers, amount = 1, preset = null) {
   const generation = (setParallaxStack._generation || 0) + 1;
   setParallaxStack._generation = generation;
   window.CardParallaxGL?.unmount();
@@ -2173,7 +2173,9 @@ function setParallaxStack(layers, amount = 1) {
   /* Normalise aussi les anciennes sessions enregistrées avant le correctif :
      la mèche et les autres plans de débordement restent solidaires de la vidéo
      au lieu de reprendre leur ancienne profondeur (+70). */
-  const normalized = layers.map((L) => ({ ...L }));
+  const normalized = preset && window.CardParallaxGL?.makePresetLayers
+    ? window.CardParallaxGL.makePresetLayers(preset, layers)
+    : layers.map((L) => ({ ...L }));
   const videoDepth = normalized.find((L) => L.video && !L.bleed)?.depth;
   const legacyBleed = normalized.find((L) => L.bleed && !Object.prototype.hasOwnProperty.call(L, "outsideOnly"));
   if (Number.isFinite(videoDepth)) {
@@ -2234,8 +2236,14 @@ function setParallaxStack(layers, amount = 1) {
       d.appendChild(v);
       d.classList.add("plx-vwrap");
     } else {
-      d._url = URL.createObjectURL(L.blob);
-      d.style.backgroundImage = `url("${d._url}")`;
+      if (L.url) {
+        /* Les presets embarqués utilisent des assets relatifs au site. Le
+           fallback CSS doit rester utilisable quand WebGL2 est absent. */
+        d.style.backgroundImage = `url("${new URL(L.url, location.href).href}")`;
+      } else if (L.blob) {
+        d._url = URL.createObjectURL(L.blob);
+        d.style.backgroundImage = `url("${d._url}")`;
+      }
     }
     if (L.blend && L.blend !== "normal") d.style.mixBlendMode = L.blend;
     const k = (L.depth / 100) * amount;
@@ -2246,6 +2254,7 @@ function setParallaxStack(layers, amount = 1) {
   document.getElementById("cardImg").after(stack);
   if (out.children.length) front.appendChild(out);
   card.classList.add("plx-stack");
+  card.classList.toggle("plx-monolithe", preset === "monolithe");
   /* Le moteur WebGL2 prend la main uniquement après avoir chargé tous les
      plans. Tant qu'il charge, le moteur CSS reste visible comme repli sûr. */
   window.CardParallaxGL?.mount(normalized, amount).then((ok) => {

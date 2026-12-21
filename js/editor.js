@@ -1946,7 +1946,7 @@ async function sendToHolo() {
           let blob = await idbGetE("vid:" + l.videoId);
           if (!blob) { const v = videoEls.get(l.id); if (v && v.src) { try { blob = await (await fetch(v.src)).blob(); } catch (e) {} } }
           if (!blob) { toast("⚠ Vidéo « " + (l.name || "") + " » introuvable — redépose-la dans le Card maker", 5000); continue; }
-          const item = { video: blob, depth: g.depth, depth2: g.depth2, bleed: g.bleed ? { x: BLEED.x / CARD_W, y: BLEED.y / CARD_H } : null,
+          const item = { video: blob, depth: g.depth, depth2: g.depth2, roles: g.layers.map((x) => x.role).filter(Boolean), names: g.layers.map((x) => x.name).filter(Boolean), bleed: g.bleed ? { x: BLEED.x / CARD_W, y: BLEED.y / CARD_H } : null,
             rect: { x: l.x / CARD_W, y: l.y / CARD_H, w: l.w / CARD_W, h: l.h / CARD_H }, rot: l.rot || 0, opacity: l.opacity ?? 1,
             fit: l.fit || "cover", alignX: l.alignX || "xMid", alignY: l.alignY || "YMid", loop: l.loop !== false, speed: l.speed || 1, mask: l.mask || null, blend: l.blend || "normal" };
           rendered.push({ group: g, item, blob: null });
@@ -1958,7 +1958,7 @@ async function sendToHolo() {
         }
         const sub = Object.assign({}, project, { layers: g.blend ? g.layers.map((x) => Object.assign({}, x, { blend: "normal" })) : g.layers, finish: { grain: 0 } });
         const r = await renderPNG(1.5, "image/webp", 0.9, sub, g.bleed);
-        rendered.push({ group: g, item: { blob: r.blob, depth: g.depth, depth2: g.depth2, bleed: g.bleed ? { x: BLEED.x / CARD_W, y: BLEED.y / CARD_H } : null, outsideOnly: g.layers.some((x) => x.outsideOnly), blend: g.blend || "normal" }, blob: r.blob });
+        rendered.push({ group: g, item: { blob: r.blob, depth: g.depth, depth2: g.depth2, roles: g.layers.map((x) => x.role).filter(Boolean), names: g.layers.map((x) => x.name).filter(Boolean), bleed: g.bleed ? { x: BLEED.x / CARD_W, y: BLEED.y / CARD_H } : null, outsideOnly: g.layers.some((x) => x.outsideOnly), blend: g.blend || "normal" }, blob: r.blob });
       }
       for (let i = 0; i < rendered.length; i++) {
         const rec = rendered[i];
@@ -1969,6 +1969,7 @@ async function sendToHolo() {
         if (rec.item.video || rec.item.blob) pack.layers.push(rec.item);
       }
     }
+    if (/monolithe/i.test(project.name || "") || project.layers.some((l) => /monolithe/i.test(l.name || ""))) pack.preset = "monolithe";
     await idbPut("holo", pack);
     flushSave();
     await saveNow();
