@@ -7709,3 +7709,22 @@ Shine & Glare Effects
 .card.plx-stack .card__front > img { visibility: visible; }
 .card.plx-stack.plx-gl .card__front > img { visibility: hidden; }
 .card.plx-stack.plx-gl .card__gl-stack { opacity: 1; filter: drop-shadow(0 0 7px rgba(94, 255, 224, .16)); }
+
+@keyframes plx-edge-pulse {
+  0%, 100% { opacity: .42; box-shadow: inset 0 0 5px rgba(92, 255, 224, .24), 0 0 5px rgba(92, 255, 224, .16); }
+  50% { opacity: .82; box-shadow: inset 0 0 10px rgba(92, 255, 224, .48), 0 0 13px rgba(92, 255, 224, .3); }
+}
+.card.plx-stack .card__front::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgba(112, 255, 231, .72);
+  border-radius: var(--card-radius);
+  pointer-events: none;
+  z-index: 20;
+  mix-blend-mode: screen;
+  animation: plx-edge-pulse 4.8s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .card.plx-stack .card__front::after { animation: none; opacity: .55; }
+}

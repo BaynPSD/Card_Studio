@@ -200,7 +200,11 @@
       if (!prepared.length && !particles.length) { canvas.remove(); return false; }
       const state = { canvas, gl, lp, pp, lu, pu, mesh, prepared, particles, pb, front, card, amount: amount ?? 1, maxBleedX, maxBleedY, targetX: 0, targetY: 0, x: 0, y: 0, last: performance.now(), lastFps: performance.now(), frames: 0, scale: 1, raf: 0, dead: false };
       mounted = state;
-      const move = (e) => { const r = front.getBoundingClientRect(); state.targetX = ((e.clientX - r.left) / r.width - 0.5) * 0.16; state.targetY = ((e.clientY - r.top) / r.height - 0.5) * 0.16; };
+      /* .card__front est volontairement pointer-events:none dans le moteur
+         holo. Écouter le rotator est indispensable pour que la caméra WebGL
+         suive réellement la souris/tactile. */
+      const inputTarget = document.getElementById("rotator") || front;
+      const move = (e) => { const r = inputTarget.getBoundingClientRect(); state.targetX = ((e.clientX - r.left) / r.width - 0.5) * 0.16; state.targetY = ((e.clientY - r.top) / r.height - 0.5) * 0.16; };
       const leave = () => { state.targetX = 0; state.targetY = 0; };
       const orient = (e) => { if (typeof e.gamma === "number") { state.targetX = Math.max(-0.16, Math.min(0.16, e.gamma / 45)); state.targetY = Math.max(-0.16, Math.min(0.16, (e.beta || 0) / 55)); } };
       const enableGyro = async () => {
@@ -210,9 +214,9 @@
           state.gyro = true;
         } catch (e) { /* permission refusée : la souris reste active */ }
       };
-      front.addEventListener("pointermove", move); front.addEventListener("pointerleave", leave);
-      front.addEventListener("pointerdown", enableGyro, { once: true });
-      state.cleanup = () => { front.removeEventListener("pointermove", move); front.removeEventListener("pointerleave", leave); front.removeEventListener("pointerdown", enableGyro); if (state.gyro) window.removeEventListener("deviceorientation", orient); prepared.forEach((p) => { if (p.video) { p.video.pause(); URL.revokeObjectURL(p.video.src); } gl.deleteTexture(p.tex); }); canvas.remove(); };
+      inputTarget.addEventListener("pointermove", move); inputTarget.addEventListener("pointerleave", leave);
+      inputTarget.addEventListener("pointerdown", enableGyro, { once: true });
+      state.cleanup = () => { inputTarget.removeEventListener("pointermove", move); inputTarget.removeEventListener("pointerleave", leave); inputTarget.removeEventListener("pointerdown", enableGyro); if (state.gyro) window.removeEventListener("deviceorientation", orient); prepared.forEach((p) => { if (p.video) { p.video.pause(); URL.revokeObjectURL(p.video.src); } gl.deleteTexture(p.tex); }); canvas.remove(); };
       const render = (now) => {
         if (state.dead) return;
         const dt = Math.min(0.05, Math.max(0.001, (now - state.last) / 1000)); state.last = now;
