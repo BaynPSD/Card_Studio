@@ -122,7 +122,7 @@
     let vi = 0;
     const planes = [];
     for (const L of holoPlx.layers) {
-      const P = { depth: L.depth || 0, bleed: L.bleed || null, blend: L.blend || "normal" };
+      const P = { depth: L.depth || 0, bleed: L.bleed || null, outsideOnly: !!L.outsideOnly, blend: L.blend || "normal" };
       if (L.video) Object.assign(P, { video: vids[vi++], rect: L.rect, fit: L.fit, alignX: L.alignX, alignY: L.alignY, rot: L.rot || 0, opacity: L.opacity ?? 1, mask: L.mask ? await loadImg(L.mask).catch(() => null) : null });
       else P.img = await createImageBitmap(L.blob);
       planes.push(P);
@@ -182,7 +182,20 @@
           const pw = P.bleed ? cardW * (1 + 2 * P.bleed.x) : cardW, ph = P.bleed ? cardH * (1 + 2 * P.bleed.y) : cardH;
           const tx = nx * k * 0.0375 * pw, ty = ny * k * 0.027 * ph, s = P.bleed ? 1 : 1 + Math.abs(k) * 0.085;
           c2.save();
-          if (!P.bleed) { shapePath(c2, mx, my, cardW, cardH, cm); c2.clip(); }
+          if (!P.bleed) {
+            shapePath(c2, mx, my, cardW, cardH, cm);
+            c2.clip();
+          } else if (P.outsideOnly) {
+            /* Même règle que dans l'aperçu : le pop-out ne recouvre pas la
+               partie déjà rendue par la vidéo, il n'existe qu'à l'extérieur. */
+            const bx = cardW * P.bleed.x, by = cardH * P.bleed.y;
+            c2.beginPath();
+            c2.rect(mx - bx, my - by, cardW + 2 * bx, by);
+            c2.rect(mx - bx, my + cardH, cardW + 2 * bx, by);
+            c2.rect(mx - bx, my, bx, cardH);
+            c2.rect(mx + cardW, my, bx, cardH);
+            c2.clip();
+          }
           c2.globalCompositeOperation = P.blend !== "normal" ? P.blend : "source-over";
           c2.translate(mx + cardW / 2 + tx, my + cardH / 2 + ty);
           c2.scale(s, s);

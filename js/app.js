@@ -2186,6 +2186,23 @@ function setParallaxStack(layers, amount = 1) {
       d.style.setProperty("max-width", "none", "important");
       d.style.setProperty("aspect-ratio", "auto", "important");
       cur = out;
+      /* Le plan pop-out peut contenir le même objet que la vidéo de base.
+         On garde seulement sa partie hors carte : la pointe sort du cadre,
+         mais le corps n'est jamais dessiné deux fois. */
+      const bx = L.bleed.x / (1 + 2 * L.bleed.x) * 100;
+      const by = L.bleed.y / (1 + 2 * L.bleed.y) * 100;
+      const bw = 100 / (1 + 2 * L.bleed.x);
+      const bh = 100 / (1 + 2 * L.bleed.y);
+      if (L.outsideOnly) {
+        const maskSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="white"/><rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="black"/></svg>`;
+        const mask = `url("data:image/svg+xml,${encodeURIComponent(maskSvg)}")`;
+        d.style.setProperty("mask-image", mask, "important");
+        d.style.setProperty("-webkit-mask-image", mask, "important");
+        d.style.setProperty("mask-size", "100% 100%", "important");
+        d.style.setProperty("-webkit-mask-size", "100% 100%", "important");
+        d.style.setProperty("mask-repeat", "no-repeat", "important");
+        d.style.setProperty("-webkit-mask-repeat", "no-repeat", "important");
+      }
     }
     if (L.video) {
       /* 🎬 plan vidéo : <video> positionné comme dans le Card maker, animé en boucle */

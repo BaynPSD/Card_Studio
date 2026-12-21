@@ -287,6 +287,10 @@ function renderLayer(l, idp, defs) {
 function renderSVG(p, idp) {
   const defs = [
     `<clipPath id="${idp}-clip"><path d="M55,0H692A55,58 0 0 1 747,58V992A48,46 0 0 1 699,1038H48A48,46 0 0 1 0,992V58A55,58 0 0 1 55,0Z"/></clipPath>`,
+    /* Un pop-out doit uniquement compléter l'extérieur de la carte. Si son PNG
+       contient aussi la partie déjà présente dans l'illustration, cette zone
+       intérieure est masquée pour éviter le doublage de l'objet. */
+    `<clipPath id="${idp}-bleed"><rect x="-${BLEED.x}" y="-${BLEED.y}" width="${CARD_W + 2 * BLEED.x}" height="${BLEED.y}"/><rect x="-${BLEED.x}" y="${CARD_H}" width="${CARD_W + 2 * BLEED.x}" height="${BLEED.y}"/><rect x="-${BLEED.x}" y="0" width="${BLEED.x}" height="${CARD_H}"/><rect x="${CARD_W}" y="0" width="${BLEED.x}" height="${CARD_H}"/></clipPath>`,
     `<filter id="${idp}-white" color-interpolation-filters="sRGB"><feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1 0"/></filter>`,
     `<filter id="${idp}-sh" x="-10%" y="-30%" width="120%" height="160%"><feDropShadow dx="0" dy="1.3" stdDeviation="2" flood-color="#000014" flood-opacity=".5"/></filter>`,
     `<filter id="${idp}-grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter>`,
@@ -297,7 +301,7 @@ function renderSVG(p, idp) {
   for (const l of p.layers) {
     if (l.hidden) continue;
     const m = renderLayer(l, idp, defs);
-    if (l.bleed) { flush(); out += m; } else run += m;
+    if (l.bleed) { flush(); out += l.outsideOnly ? `<g clip-path="url(#${idp}-bleed)">${m}</g>` : m; } else run += m;
   }
   const g = p.finish && p.finish.grain ? `<rect width="${CARD_W}" height="${CARD_H}" filter="url(#${idp}-grain)" opacity="${p.finish.grain}" style="mix-blend-mode:overlay" pointer-events="none"/>` : "";
   run += g;
@@ -1900,7 +1904,7 @@ async function sendToHolo() {
         }
         const sub = Object.assign({}, project, { layers: g.blend ? g.layers.map((x) => Object.assign({}, x, { blend: "normal" })) : g.layers, finish: { grain: 0 } });
         const r = await renderPNG(1.5, "image/webp", 0.9, sub, g.bleed);
-        pack.layers.push({ blob: r.blob, depth: g.depth, bleed: g.bleed ? { x: BLEED.x / CARD_W, y: BLEED.y / CARD_H } : null, blend: g.blend || "normal" });
+        pack.layers.push({ blob: r.blob, depth: g.depth, bleed: g.bleed ? { x: BLEED.x / CARD_W, y: BLEED.y / CARD_H } : null, outsideOnly: g.layers.some((x) => x.outsideOnly), blend: g.blend || "normal" });
       }
     }
     await idbPut("holo", pack);
@@ -2298,6 +2302,10 @@ function migrate(p) {
     p.layers.splice(p.layers.indexOf(hpb) + 1, 0, tok);
   }
   for (const l of p.layers) if (l.type === "svg" && (l.mg === "hp-inf" || l.mg === "hp-logo")) Object.assign(l, { type: "token", icon: l.mg === "hp-logo" ? "logo" : "inf", iconColor: l.mg === "hp-inf" ? l.color : undefined, name: "Rond d'icône", svg: undefined, mg: undefined });
+  /* Certains exports historiques ont un PNG de mèche plus grand que la
+     portion qui sort du cadre. On mémorise uniquement ce calque comme
+     « extérieur seulement » ; les éclats et reflets pop-out restent entiers. */
+  for (const l of p.layers) if (l.bleed && /m[eè]che|pop.?out/i.test(l.name || "")) l.outsideOnly = true;
   return p;
 }
 function _oldMigrate(p) {
