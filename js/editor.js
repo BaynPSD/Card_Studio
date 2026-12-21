@@ -7,8 +7,8 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const LS_KEY = "cardstudio.editor.v1";
 const FONTS = ["Poppins", "Montserrat", "Exo 2", "Barlow Condensed", "Anton", "Bebas Neue", "Russo One", "Archivo Black", "Space Grotesk", "JetBrains Mono", "Noto Sans JP"];
-const TYPE_LABEL = { text: "TEXTE", image: "IMAGE", rect: "FORME", ellipse: "FORME", rule: "FILET", svg: "MICROGRAPHIC", attack: "ATTAQUE", badge: "RARETÉ", hp: "HP", token: "ROND", video: "VIDÉO" };
-const TYPE_ICON = { text: "T", image: "🖼", rect: "□", ellipse: "○", rule: "—", svg: "✦", attack: "⚔", badge: "◈", hp: "♥", token: "◉", video: "🎬" };
+const TYPE_LABEL = { text: "TEXTE", image: "IMAGE", rect: "FORME", ellipse: "FORME", rule: "FILET", svg: "MICROGRAPHIC", attack: "ATTAQUE", badge: "RARETÉ", hp: "HP", token: "ROND", video: "VIDÉO", particles: "PARTICULES" };
+const TYPE_ICON = { text: "T", image: "🖼", rect: "□", ellipse: "○", rule: "—", svg: "✦", attack: "⚔", badge: "◈", hp: "♥", token: "◉", video: "🎬", particles: "✦" };
 const GRID = CARD_W / 24;
 
 const svgEl = $("#cardSvg");
@@ -218,6 +218,12 @@ function renderLayer(l, idp, defs) {
       else body = l._frame ? `<image href="${l._frame}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="none"/>` : `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#0b1630"/><text x="${x + w / 2}" y="${y + h / 2}" text-anchor="middle" font-size="${Math.min(w, h) / 3}" fill="#8b8fa3">🎬</text>`;
       break;
     }
+    case "particles":
+      /* Les particules sont générées dans le shader WebGL2 de la vue holo.
+         Dans l'éditeur et les exports plats, ce calque reste volontairement
+         transparent pour ne pas modifier le PNG/SVG existant. */
+      body = hit;
+      break;
     case "token": {
       const d = Math.min(w, h);
       body = hit + hpIconMarkup(l, x + (w - d) / 2, y + (h - d) / 2, d, idp);
@@ -1297,6 +1303,7 @@ function renderInspector() {
     g.appendChild(w);
   }
   if (!l.plxLock) fRange(g, "🧿 Profondeur parallaxe (← arrière · avant →)", () => l.depth || 0, (v) => { const was = Math.sign(l.depth || 0); l.depth = v; if (was !== Math.sign(v)) { setTimeout(renderInspector, 0); renderLayersPanel(); } }, -100, 100, 1, (v) => (v === 0 ? "fixe" : v > 0 ? "avant +" + v : "arrière " + v));
+  if (!l.plxLock && ["image", "svg", "video", "particles"].includes(l.type)) fRange(g, "🧿 Profondeur en bas", () => l.depth2 ?? l.depth ?? 0, (v) => { l.depth2 = v; renderCanvas(); }, -100, 100, 1, (v) => (v === 0 ? "fixe" : v > 0 ? "avant +" + v : "arrière " + v));
   g.appendChild(actionsRow());
 }
 function actionsRow() {
@@ -1378,6 +1385,9 @@ function renderImageLab() {
   const imp = h(`<button class="bigbtn">↑ Importer des calques parallaxe…</button>`);
   imp.onclick = importParallaxLayers;
   px.appendChild(imp);
+  const part = h(`<button class="bigbtn">✦ Ajouter des particules de profondeur</button>`);
+  part.onclick = () => { addLayer({ type: "particles", name: "✦ Particules", x: 0, y: 0, w: CARD_W, h: CARD_H, depth: 18, depth2: -8, count: 850, opacity: 0.55 }, false); toast("Particules ajoutées — visibles dans la vue holo"); };
+  px.appendChild(part);
   const spread = h(`<button class="bigbtn" style="background:#2a2c45;color:var(--text)">⇅ Répartir les profondeurs (ordre des calques)</button>`);
   spread.onclick = () => { spreadDepths(); render(); commit(); toast("Profondeurs réparties : bas de pile = arrière, haut = avant"); };
   px.appendChild(spread);
@@ -1864,10 +1874,12 @@ function depthGroups() {
     const d = effDepth(l);
     const b = !!l.bleed;
     const last = groups[groups.length - 1];
-    if (l.type === "video") { groups.push({ depth: d, bleed: b, layers: [l], video: true, blend: l.blend }); continue; }
-    if (l.blend && l.blend !== "normal") { groups.push({ depth: d, bleed: b, layers: [l], blend: l.blend }); continue; }
-    if (last && !last.video && last.depth === d && last.bleed === b) last.layers.push(l);
-    else groups.push({ depth: d, bleed: b, layers: [l] });
+    const d2 = l.depth2 ?? d;
+    if (l.type === "video") { groups.push({ depth: d, depth2: d2, bleed: b, layers: [l], video: true, blend: l.blend }); continue; }
+    if (l.type === "particles") { groups.push({ depth: d, depth2: d2, bleed: false, layers: [l], particles: true, blend: l.blend }); continue; }
+    if (l.blend && l.blend !== "normal") { groups.push({ depth: d, depth2: d2, bleed: b, layers: [l], blend: l.blend }); continue; }
+    if (last && !last.video && !last.particles && last.depth === d && last.depth2 === d2 && last.bleed === b) last.layers.push(l);
+    else groups.push({ depth: d, depth2: d2, bleed: b, layers: [l] });
   }
   return groups;
 }
@@ -1884,27 +1896,77 @@ function idbPut(key, val) {
     };
   });
 }
+/* Reconstitution push-pull des pixels cachés par les plans placés devant.
+   Le plan reste donc complet quand la caméra l'incline, au lieu de révéler
+   une seconde copie de l'objet sous le plan supérieur. */
+async function reconstructPlan(blob, frontBlobs, depth) {
+  if (!blob || !frontBlobs.length || !window.createImageBitmap) return blob;
+  try {
+    const src = await createImageBitmap(blob);
+    const c = document.createElement("canvas"); c.width = src.width; c.height = src.height;
+    const ctx = c.getContext("2d", { willReadFrequently: true }); ctx.drawImage(src, 0, 0);
+    const img = ctx.getImageData(0, 0, c.width, c.height), cov = document.createElement("canvas"); cov.width = c.width; cov.height = c.height;
+    const cc = cov.getContext("2d");
+    for (const fb of frontBlobs) { const b = await createImageBitmap(fb); cc.drawImage(b, 0, 0, c.width, c.height); b.close?.(); }
+    const ca = cc.getImageData(0, 0, c.width, c.height).data;
+    const levels = [{ w: c.width, h: c.height, r: new Float32Array(c.width * c.height), g: new Float32Array(c.width * c.height), b: new Float32Array(c.width * c.height), a: new Float32Array(c.width * c.height) }];
+    for (let i = 0, j = 0; i < img.data.length; i += 4, j++) { const a = img.data[i + 3] / 255; levels[0].a[j] = a; levels[0].r[j] = img.data[i] / 255 * a; levels[0].g[j] = img.data[i + 1] / 255 * a; levels[0].b[j] = img.data[i + 2] / 255 * a; }
+    while (levels[levels.length - 1].w > 2 || levels[levels.length - 1].h > 2) {
+      const p = levels[levels.length - 1], w = Math.max(1, Math.ceil(p.w / 2)), h = Math.max(1, Math.ceil(p.h / 2));
+      const n = { w, h, r: new Float32Array(w * h), g: new Float32Array(w * h), b: new Float32Array(w * h), a: new Float32Array(w * h) };
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let rr = 0, gg = 0, bb = 0, aa = 0, count = 0; for (let oy = 0; oy < 2; oy++) for (let ox = 0; ox < 2; ox++) { const px = Math.min(p.w - 1, x * 2 + ox), py = Math.min(p.h - 1, y * 2 + oy), q = py * p.w + px; if (p.a[q] > 0.01) { rr += p.r[q]; gg += p.g[q]; bb += p.b[q]; aa += p.a[q]; count++; } } const q = y * w + x; if (count) { n.r[q] = rr / count; n.g[q] = gg / count; n.b[q] = bb / count; n.a[q] = aa / count; } }
+      levels.push(n);
+    }
+    const sample = (u, v) => {
+      for (let li = levels.length - 1; li >= 0; li--) { const p = levels[li], x = Math.min(p.w - 1, Math.max(0, Math.round(u * (p.w - 1)))), y = Math.min(p.h - 1, Math.max(0, Math.round(v * (p.h - 1)))); for (let oy = -2; oy <= 2; oy++) for (let ox = -2; ox <= 2; ox++) { const xx = Math.min(p.w - 1, Math.max(0, x + ox)), yy = Math.min(p.h - 1, Math.max(0, y + oy)), q = yy * p.w + xx; if (p.a[q] > 0.02) return { r: p.r[q] / p.a[q], g: p.g[q] / p.a[q], b: p.b[q] / p.a[q], a: p.a[q] }; } }
+      return null;
+    };
+    const atten = Math.max(0.78, 0.95 - Math.abs(depth || 0) * 0.0015);
+    let changed = false;
+    for (let y = 0, q = 0; y < c.height; y++) for (let x = 0; x < c.width; x++, q++) {
+      if (ca[q * 4 + 3] / 255 < 0.98 || img.data[q * 4 + 3] / 255 > 0.05) continue;
+      const s = sample(x / Math.max(1, c.width - 1), y / Math.max(1, c.height - 1)); if (!s) continue;
+      img.data[q * 4] = Math.round(s.r * 255); img.data[q * 4 + 1] = Math.round(s.g * 255); img.data[q * 4 + 2] = Math.round(s.b * 255); img.data[q * 4 + 3] = Math.max(img.data[q * 4 + 3], Math.round(s.a * atten * 255)); changed = true;
+    }
+    if (!changed) return blob;
+    ctx.putImageData(img, 0, 0); return await new Promise((resolve) => c.toBlob(resolve, "image/webp", 0.9));
+  } catch (e) { console.warn("Reconstruction push-pull ignorée", e); return blob; }
+}
 async function sendToHolo() {
   toast("Préparation de l'aperçu holo…", 6000);
   try {
     const { blob } = await renderPNG(2, "image/webp", 0.92, project, false);
     const pack = { flat: blob, amount: project.plxAmount ?? 1, layers: [] };
     const groups = depthGroups();
-    if (groups.some((g) => g.depth || g.bleed || g.video || g.blend)) {
+    if (groups.some((g) => g.depth || g.depth2 || g.bleed || g.video || g.blend || g.particles)) {
+      const rendered = [];
       for (const g of groups) {
         if (g.video) {
           const l = g.layers[0];
           let blob = await idbGetE("vid:" + l.videoId);
           if (!blob) { const v = videoEls.get(l.id); if (v && v.src) { try { blob = await (await fetch(v.src)).blob(); } catch (e) {} } }
           if (!blob) { toast("⚠ Vidéo « " + (l.name || "") + " » introuvable — redépose-la dans le Card maker", 5000); continue; }
-          pack.layers.push({ video: blob, depth: g.depth, bleed: g.bleed ? { x: BLEED.x / CARD_W, y: BLEED.y / CARD_H } : null,
+          const item = { video: blob, depth: g.depth, depth2: g.depth2, bleed: g.bleed ? { x: BLEED.x / CARD_W, y: BLEED.y / CARD_H } : null,
             rect: { x: l.x / CARD_W, y: l.y / CARD_H, w: l.w / CARD_W, h: l.h / CARD_H }, rot: l.rot || 0, opacity: l.opacity ?? 1,
-            fit: l.fit || "cover", alignX: l.alignX || "xMid", alignY: l.alignY || "YMid", loop: l.loop !== false, speed: l.speed || 1, mask: l.mask || null, blend: l.blend || "normal" });
+            fit: l.fit || "cover", alignX: l.alignX || "xMid", alignY: l.alignY || "YMid", loop: l.loop !== false, speed: l.speed || 1, mask: l.mask || null, blend: l.blend || "normal" };
+          rendered.push({ group: g, item, blob: null });
+          continue;
+        }
+        if (g.particles) {
+          const l = g.layers[0]; pack.layers.push({ particles: true, depth: g.depth, depth2: g.depth2, count: l.count || l.particleCount || 700, opacity: l.opacity ?? 0.55, bleed: null });
           continue;
         }
         const sub = Object.assign({}, project, { layers: g.blend ? g.layers.map((x) => Object.assign({}, x, { blend: "normal" })) : g.layers, finish: { grain: 0 } });
         const r = await renderPNG(1.5, "image/webp", 0.9, sub, g.bleed);
-        pack.layers.push({ blob: r.blob, depth: g.depth, bleed: g.bleed ? { x: BLEED.x / CARD_W, y: BLEED.y / CARD_H } : null, outsideOnly: g.layers.some((x) => x.outsideOnly), blend: g.blend || "normal" });
+        rendered.push({ group: g, item: { blob: r.blob, depth: g.depth, depth2: g.depth2, bleed: g.bleed ? { x: BLEED.x / CARD_W, y: BLEED.y / CARD_H } : null, outsideOnly: g.layers.some((x) => x.outsideOnly), blend: g.blend || "normal" }, blob: r.blob });
+      }
+      for (let i = 0; i < rendered.length; i++) {
+        const rec = rendered[i];
+        if (rec.blob && !rec.group.bleed) {
+          const fronts = rendered.slice(i + 1).filter((x) => x.blob && !x.group.bleed).map((x) => x.blob);
+          rec.item.blob = await reconstructPlan(rec.blob, fronts, rec.group.depth);
+        }
+        if (rec.item.video || rec.item.blob) pack.layers.push(rec.item);
       }
     }
     await idbPut("holo", pack);

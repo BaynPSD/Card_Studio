@@ -2162,11 +2162,14 @@ function setCmShape(on) {
 
 /* ---------- 🧿 parallaxe multicouche (plans envoyés par le Card maker) ---------- */
 function setParallaxStack(layers, amount = 1) {
+  const generation = (setParallaxStack._generation || 0) + 1;
+  setParallaxStack._generation = generation;
+  window.CardParallaxGL?.unmount();
   const front = document.getElementById("front");
   front.querySelectorAll(".card__stack").forEach((st) => { st.querySelectorAll("video").forEach((v) => v.pause()); st.querySelectorAll("div").forEach((d) => d._url && URL.revokeObjectURL(d._url)); st.remove(); });
   let stack;
   card.classList.remove("plx-stack", "plx-still");
-  if (!layers || !layers.length) { holoPlx = null; return; }
+  if (!layers || !layers.length) { holoPlx = null; card.classList.remove("plx-gl"); return; }
   /* Normalise aussi les anciennes sessions enregistrées avant le correctif :
      la mèche et les autres plans de débordement restent solidaires de la vidéo
      au lieu de reprendre leur ancienne profondeur (+70). */
@@ -2243,6 +2246,14 @@ function setParallaxStack(layers, amount = 1) {
   document.getElementById("cardImg").after(stack);
   if (out.children.length) front.appendChild(out);
   card.classList.add("plx-stack");
+  /* Le moteur WebGL2 prend la main uniquement après avoir chargé tous les
+     plans. Tant qu'il charge, le moteur CSS reste visible comme repli sûr. */
+  window.CardParallaxGL?.mount(normalized, amount).then((ok) => {
+    if (generation !== setParallaxStack._generation) return;
+    card.classList.toggle("plx-gl", !!ok);
+  }).catch(() => {
+    if (generation === setParallaxStack._generation) card.classList.remove("plx-gl");
+  });
   const box = document.getElementById("plxStackBox");
   if (box) { box.closest("label").hidden = false; box.checked = true; }
 }

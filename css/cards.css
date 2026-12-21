@@ -7691,3 +7691,19 @@ Shine & Glare Effects
 
 /* parallaxe multicouche coupée : plans immobiles, mais vidéos toujours visibles et animées */
 .card.plx-stack.plx-still .card__stack > div { transform: scale(var(--s, 1)) !important; }
+
+/* ---------- 🧿 parallaxe 3D WebGL2 ----------
+   Le canvas couvre une marge de 7 % autour de la carte. Les plans CSS restent
+   dans le DOM pour le repli automatique (WebGL2 absent / mouvement réduit). */
+.card.plx-stack .card__gl-stack {
+  display: block;
+  position: absolute;
+  z-index: 2;
+  max-width: none;
+  pointer-events: none;
+  background: transparent;
+  overflow: visible;
+}
+.card.plx-stack.plx-gl .card__stack { display: none; }
+.card.plx-stack.plx-gl .card__front > img { visibility: hidden; }
+.card.plx-stack.plx-gl .card__gl-stack { opacity: 1; filter: drop-shadow(0 0 7px rgba(94, 255, 224, .16)); }
