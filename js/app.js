@@ -2166,14 +2166,24 @@ function setParallaxStack(layers, amount = 1) {
   front.querySelectorAll(".card__stack").forEach((st) => { st.querySelectorAll("video").forEach((v) => v.pause()); st.querySelectorAll("div").forEach((d) => d._url && URL.revokeObjectURL(d._url)); st.remove(); });
   let stack;
   card.classList.remove("plx-stack", "plx-still");
-  holoPlx = layers && layers.length ? { layers, amount } : null;
-  if (!layers || !layers.length) return;
+  if (!layers || !layers.length) { holoPlx = null; return; }
+  /* Normalise aussi les anciennes sessions enregistrées avant le correctif :
+     la mèche et les autres plans de débordement restent solidaires de la vidéo
+     au lieu de reprendre leur ancienne profondeur (+70). */
+  const normalized = layers.map((L) => ({ ...L }));
+  const videoDepth = normalized.find((L) => L.video && !L.bleed)?.depth;
+  const legacyBleed = normalized.find((L) => L.bleed && !Object.prototype.hasOwnProperty.call(L, "outsideOnly"));
+  if (Number.isFinite(videoDepth)) {
+    for (const L of normalized) if (L.bleed) L.depth = videoDepth;
+    if (legacyBleed) legacyBleed.outsideOnly = true;
+  }
+  holoPlx = { layers: normalized, amount };
   stack = document.createElement("div");
   stack.className = "card__stack";
   const out = document.createElement("div");
   out.className = "card__stack card__stack--out";
   let cur = stack;
-  for (const L of layers) {
+  for (const L of normalized) {
     const d = document.createElement("div");
     if (L.bleed) {
       /* pop-out : image avec marge, positionnée hors du cadre et rendue AU-DESSUS des reflets */
