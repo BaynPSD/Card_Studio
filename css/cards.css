@@ -7705,5 +7705,7 @@ Shine & Glare Effects
   overflow: visible;
 }
 .card.plx-stack.plx-gl .card__stack { display: none; }
+.card.plx-stack .card__back { visibility: hidden; }
+.card.plx-stack .card__front > img { visibility: visible; }
 .card.plx-stack.plx-gl .card__front > img { visibility: hidden; }
 .card.plx-stack.plx-gl .card__gl-stack { opacity: 1; filter: drop-shadow(0 0 7px rgba(94, 255, 224, .16)); }

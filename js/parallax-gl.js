@@ -197,6 +197,7 @@
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source); gl.generateMipmap(gl.TEXTURE_2D);
         prepared.push({ L, tex, source, video });
       }
+      if (!prepared.length && !particles.length) { canvas.remove(); return false; }
       const state = { canvas, gl, lp, pp, lu, pu, mesh, prepared, particles, pb, front, card, amount: amount ?? 1, maxBleedX, maxBleedY, targetX: 0, targetY: 0, x: 0, y: 0, last: performance.now(), lastFps: performance.now(), frames: 0, scale: 1, raf: 0, dead: false };
       mounted = state;
       const move = (e) => { const r = front.getBoundingClientRect(); state.targetX = ((e.clientX - r.left) / r.width - 0.5) * 0.16; state.targetY = ((e.clientY - r.top) / r.height - 0.5) * 0.16; };
