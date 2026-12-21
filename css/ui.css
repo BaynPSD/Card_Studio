@@ -808,8 +808,8 @@ body.no-studio .tab[data-tab="studio"] { display: none !important; }
 .slot img:not([src]), .slot img[src=""] { visibility: hidden; }
 
 /* ==========================================================================================
-   🏛️ SCÈNE « galerie blanche » — proportions de la référence FELIX (1842 × 2016) :
-   carte = 55,9 % de la largeur, haut à 11,65 %, sol (horizon) à 69 % ; reflet miroir au sol.
+   🏛️ SCÈNE « espace mint » — plaque 1842 × 2016 :
+   carte = 50 % de la largeur, haut à 15,5 %, sol sombre + reflet miroir au sol.
    ========================================================================================== */
 .stage.scene {
   flex: 1 1 420px;
@@ -821,7 +821,7 @@ body.no-studio .tab[data-tab="studio"] { display: none !important; }
   border: 0;
   border-radius: 18px;
   overflow: hidden;
-  background: #eef0f7 url("../img/scene/gallery.svg") center / cover no-repeat;
+  background: #05080b url("../img/scene/holo-space.png") center / cover no-repeat;
   box-shadow: 0 20px 60px -20px rgba(0, 0, 0, 0.6);
 }
 .stage.scene #card {
@@ -846,10 +846,10 @@ body.no-studio .tab[data-tab="studio"] { display: none !important; }
 }
 /* pas de halo coloré néon dans un décor clair : ombre portée sobre */
 .stage.scene .card .card__rotator {
-  box-shadow: 0 2px 3px rgba(20, 30, 70, 0.25), 0 18px 40px -18px rgba(20, 30, 70, 0.45) !important;
+  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.55), 0 18px 40px -18px rgba(0, 255, 220, 0.22) !important;
 }
 .stage.scene .stage-hint { display: none; }
-.stage.scene .drop-overlay { color: #1d2550; }
+.stage.scene .drop-overlay { color: #a7fff0; }
 /* pas de reflet pendant le zoom plein écran (carte cliquée) */
 .stage.scene:has(#card.active) .card-reflection { display: none; }
 

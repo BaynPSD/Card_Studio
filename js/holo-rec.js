@@ -200,7 +200,7 @@
       const box = [mx / cc.width, my / cc.height, (mx + cardW) / cc.width, (my + cardH) / cc.height];
       const foilAmt = 0.55 + 0.45 * Math.min(1.5, parseFloat($v("glare")?.value || 1));
       /* décor */
-      const bg = scene ? await loadImg(new URL("img/scene/gallery.svg", location.href).href) : null;
+      const bg = scene ? await loadImg(new URL("img/scene/holo-space.png", location.href).href) : null;
       const out = document.createElement("canvas");
       out.width = W; out.height = H;
       const ctx = out.getContext("2d");
