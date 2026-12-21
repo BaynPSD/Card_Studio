@@ -211,7 +211,14 @@
       if (!draw3D) throw new Error("WebGL indisponible");
       const P3 = 600 * (cardW / Math.max(1, card.getBoundingClientRect().width || cardW));
       const box = [mx / cc.width, my / cc.height, (mx + cardW) / cc.width, (my + cardH) / cc.height];
-      const foilAmt = 0.55 + 0.45 * Math.min(1.5, parseFloat($v("glare")?.value || 1));
+      /* Le rendu vidéo suit le preset choisi dans « Effet holo ». Avant cela,
+         l'enregistreur appliquait toujours le même arc-en-ciel, même après
+         avoir sélectionné « Basique » ou un autre preset. */
+      const effectId = typeof currentEffect === "string" ? currentEffect : "holo";
+      const flatEffect = effectId === "basic" || effectId === "s151-basic";
+      const effectGain = flatEffect ? 0 : effectId.includes("reverse") ? 0.72 : effectId.includes("cosmos") ? 1.15 : effectId.includes("rainbow") ? 1.22 : effectId.includes("secret") ? 1.12 : effectId.includes("radiant") ? 1.08 : 1;
+      const foilAmt = effectGain * (0.55 + 0.45 * Math.min(1.5, parseFloat($v("glare")?.value || 1)));
+      const effectGlare = flatEffect ? 0 : effectId.includes("cosmos") ? 0.22 : 0.12;
       /* décor */
       const bg = scene ? await loadImg(new URL("img/scene/holo-space.png", location.href).href) : null;
       const out = document.createElement("canvas");
@@ -233,7 +240,7 @@
         const { rx, ry } = pose(t);
         const px = Math.min(100, Math.max(0, 50 - rx * 3.5)), py = Math.min(100, Math.max(0, 50 + ry * 3.5));
         compose((px - 50) / 50, (py - 50) / 50);
-        draw3D(cc, cc.width, cc.height, rx, ry, P3, [px / 100, py / 100], box, foilAmt, 0); /* pas de tache de lumière « curseur » dans la vidéo */
+        draw3D(cc, cc.width, cc.height, rx, ry, P3, [px / 100, py / 100], box, foilAmt, effectGlare);
         const gx = cardX + cardW / 2 - gc.width / 2, gy = cardY + cardH / 2 - gc.height / 2;
         /* fond */
         if (bg) {

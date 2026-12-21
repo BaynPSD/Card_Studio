@@ -265,6 +265,7 @@ function applyEffect(id) {
   const fx = EFFECTS.find((e) => e.id === id);
   if (!fx) return;
   currentEffect = id;
+  card.dataset.effect = id;
   card.dataset.rarity = fx.rarity;
   card.dataset.supertype = fx.supertype || "pokémon";
   card.dataset.subtypes = fx.subtypes || "basic";
@@ -2189,19 +2190,12 @@ function setParallaxStack(layers, amount = 1) {
       /* Le plan pop-out peut contenir le même objet que la vidéo de base.
          On garde seulement sa partie hors carte : la pointe sort du cadre,
          mais le corps n'est jamais dessiné deux fois. */
-      const bx = L.bleed.x / (1 + 2 * L.bleed.x) * 100;
       const by = L.bleed.y / (1 + 2 * L.bleed.y) * 100;
-      const bw = 100 / (1 + 2 * L.bleed.x);
-      const bh = 100 / (1 + 2 * L.bleed.y);
       if (L.outsideOnly) {
-        const maskSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="white"/><rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="black"/></svg>`;
-        const mask = `url("data:image/svg+xml,${encodeURIComponent(maskSvg)}")`;
-        d.style.setProperty("mask-image", mask, "important");
-        d.style.setProperty("-webkit-mask-image", mask, "important");
-        d.style.setProperty("mask-size", "100% 100%", "important");
-        d.style.setProperty("-webkit-mask-size", "100% 100%", "important");
-        d.style.setProperty("mask-repeat", "no-repeat", "important");
-        d.style.setProperty("-webkit-mask-repeat", "no-repeat", "important");
+        /* La mèche sort par le haut : clip-path est plus fiable que le masque
+           SVG dans les moteurs holo et garde la pointe parfaitement solidaire
+           du plan vidéo. */
+        d.style.setProperty("clip-path", `inset(0 0 ${100 - by}% 0)`, "important");
       }
     }
     if (L.video) {

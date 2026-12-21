@@ -7665,6 +7665,10 @@ Shine & Glare Effects
 .card.plx-stack.cm-card .card__front { overflow: visible !important; clip-path: none !important; }
 .card.plx-stack.cm-card .card__stack--out { overflow: visible !important; z-index: 20; }
 .card.plx-stack.cm-card .card__stack--out > div { overflow: visible !important; }
+/* Les pop-outs doivent sortir du contour dans le rendu holo, même si une
+   règle générique du moteur impose overflow:hidden aux descendants. */
+.card.plx-stack .card__front { overflow: visible !important; clip-path: none !important; }
+.card.plx-stack .card__stack--out { overflow: visible !important; }
 
 /* ---------- carte du Card maker : contour EXACT du cadre argent (coins mesurés sur fond-overlay : 55×58 haut, 48×46 bas sur 747×1038) ---------- */
 .card.cm-card { --card-radius: 7.36% 7.36% 6.43% 6.43% / 5.59% 5.59% 4.43% 4.43%; --card-aspect: 0.7197; }
