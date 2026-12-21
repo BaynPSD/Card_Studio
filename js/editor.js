@@ -2305,7 +2305,13 @@ function migrate(p) {
   /* Certains exports historiques ont un PNG de mèche plus grand que la
      portion qui sort du cadre. On mémorise uniquement ce calque comme
      « extérieur seulement » ; les éclats et reflets pop-out restent entiers. */
-  for (const l of p.layers) if (l.bleed && /m[eè]che|pop.?out/i.test(l.name || "")) l.outsideOnly = true;
+  const artVideo = p.layers.find((l) => l.type === "video" && l.role === "art");
+  for (const l of p.layers) if (l.bleed && /m[eè]che|pop.?out/i.test(l.name || "")) {
+    l.outsideOnly = true;
+    /* La pointe reste au-dessus du cadre, mais partage exactement le plan
+       de la vidéo : elle ne peut plus se décoller pendant la parallaxe. */
+    if (artVideo && Number.isFinite(artVideo.depth)) l.depth = artVideo.depth;
+  }
   return p;
 }
 function _oldMigrate(p) {
