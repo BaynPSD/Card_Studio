@@ -155,6 +155,9 @@
       color=vec4(sum*.28,1.);
     }`;
   const ecosystem = new URLSearchParams(location.search).has("orbit");
+  const orbitMode = new URLSearchParams(location.search).get("orbit");
+  const relay = orbitMode === "relay";
+  const constellation = orbitMode === "stars";
   const eclipse = ecosystem || new URLSearchParams(location.search).has("eclipse");
   // L'ordre correspond aux canaux du masque GLSL. Chaque gravure garde sa place.
   const marks = [
@@ -165,13 +168,40 @@
   const procession=[3,4,12,1,13,5,0,2,14,7,9,16,6,11,15,17,10,8];
   // Répartir les signes sur la partie visible de l'ellipse. Le retour se fait
   // derrière l'astre, avec un peu plus de vitesse aux extrémités comprimées.
-  function placeMarks(out,t) {
+  function placeMarks(out,visibility,t) {
     procession.forEach((id,i)=>{
+      visibility[id]=1;
+      if(relay){
+        // Deux arcs opposés. Les entrées sont décalées d'un demi-cran.
+        const side=i%2 ? -1 : 1;
+        const age=((t/(2*Math.PI)*9+(i-2)*.5+.25+4.5)%9)-4.5;
+        const fade=Math.max(0,Math.min(1,(1.27-Math.abs(age))/.54));
+        visibility[id]=fade*fade*(3-2*fade);
+        const angle=age*.92;
+        out[2*id]=side*Math.cos(angle);
+        out[2*id+1]=side*Math.sin(angle);
+        return;
+      }
       const phase=t+2*Math.PI*(i-2.5)/procession.length;
       const x=Math.atan2(Math.sin(phase),Math.cos(phase));
       const angle=Math.max(-Math.PI,Math.min(Math.PI,1.86*x-.18*Math.sin(2*x)));
       out[2*id]=Math.sin(angle);
       out[2*id+1]=Math.cos(angle);
+    });
+  }
+  // Chaque étoile conserve sa position pendant le passage d'un signe au suivant.
+  function placeStars(nodes,t,x,y){
+    const anchors=[[-.39,-.126],[-.231,-.015],[-.365,.143],
+                   [.255,-.195],[.395,-.057],[.26,.105]];
+    anchors.forEach(([px,py],i)=>{
+      const step=t*3/(2*Math.PI)+(i*5%6)/6+.14;
+      const age=step-Math.floor(step);
+      const fade=Math.min(1,Math.min(age,1-age)*7);
+      const drift=t+i*2.39;
+      nodes[4*i]=px+.018*Math.sin(drift)+x*.018;
+      nodes[4*i+1]=py+.014*Math.cos(drift)+y*.012;
+      nodes[4*i+2]=procession[i+6*(Math.floor(step)%3)];
+      nodes[4*i+3]=fade*fade*(3-2*fade);
     });
   }
   async function loadMarks(gl) {
@@ -197,6 +227,10 @@
     uniform bool uNetwork;
     uniform sampler2D uMarks;
     uniform vec2 uCenters[18];
+    uniform float uVisibility[18];
+    uniform vec4 uStars[6];
+    const bool stellar = ${constellation ? "true" : "false"};
+    const bool relay = ${relay ? "true" : "false"};
     uniform sampler2D uScene, uBloom, uSubject;
     uniform vec2 uSpan, uTilt;
     uniform float uTime, uPixel;
@@ -229,18 +263,56 @@
       if(id==8) return smoothstep(.07,.28,c.r-c.g);
       return 1.-smoothstep(.10,.76,c.g);
     }
+    void starMap(vec2 p,float t,vec2 origin,float a,float opening){
+      int start=p.x<0.?0:3;
+      float x=start==0?-.395:.395;
+      vec2 ring=vec2(x,opening*sqrt(.586*.586-x*x));
+      vec2 previous=origin+mat2(cos(a),-sin(a),sin(a),cos(a))*ring;
+      for(int k=0;k<3;k++){
+        vec4 node=uStars[start+k];
+        vec2 segment=node.xy-previous;
+        vec2 delta=p-node.xy;
+        float u=clamp(dot(p-previous,segment)/dot(segment,segment),0.,1.);
+        float distanceToLine=length(p-previous-u*segment);
+        float spark=gauss((u+float(k)-mod(t*1.90986+(start==0?0.:1.5),4.)+.5)/.14);
+        float thread=line(distanceToLine,.00055)*(.42+.47*spark);
+        thread*=smoothstep(.049,.067,length(delta))*smoothstep(k==0?0.:.049,.067,length(p-previous));
+        color+=vec4(mint,1.)*thread;
+        // Repères stellaires entre les gravures, sur le tracé du fil.
+        vec2 pin=p-previous-segment*(k==0?.08:.5);
+        float star=gauss(length(pin)/.004)+.17*gauss(length(pin)/.014);
+        star+=.35*(gauss(pin.x/.0013)*gauss(pin.y/.018)+gauss(pin.y/.0013)*gauss(pin.x/.011));
+        color+=vec4(.61,1.,.94,1.)*star*(.68+.32*spark);
+        previous=node.xy;
+        if(dot(delta,delta)>.007) continue;
+        float presence=node.w;
+        vec2 v=delta/(.024+.036*presence);
+        float r=length(v);
+        float ink=engraving(int(node.z+.5),v)*presence;
+        float core=gauss(length(delta)/.008)*(1.-presence);
+        float haze=gauss(length(delta)/.043);
+        float facets=gauss((v.x+.57*v.y-.83*sin(t*2.+float(k)))/.28);
+        float dust=fract(sin(dot(floor(delta*820.),vec2(23.5,65.8)))*471.);
+        float light=ink*(.78+.22*facets+.14*dust)+core;
+        color.rgb*=1.-.65*haze;
+        color+=vec4(mix(mint,vec3(.86,1.,.96),.36+facets*.42),1.)*(light+.105*haze);
+        color+=vec4(mint,1.)*gauss((r-.91)/.024)*max(0.,cos(atan(v.y,v.x)*3.+t*2.))*.28*presence;
+      }
+    }
     void satellites(vec2 q,float opening,float a,float orbit,float t,float limb){
       for(int id=0;id<18;id++){
+        if(uVisibility[id]<=0.) continue;
         vec2 center=uCenters[id];
         float front=center.y;
         vec2 delta=(q-orbit*center)*vec2(1.,opening);
         if(dot(delta,delta)>.008) continue;
-        float size=front<0.?smoothstep(-uPixel,uPixel,limb):1.;
+        float size=uVisibility[id]*(front<0.?smoothstep(-uPixel,uPixel,limb):1.);
         if(size==0.) continue;
         float angle=atan(front,center.x);
         vec2 local=mat2(cos(a),-sin(a),sin(a),cos(a))*delta;
         float flash=pow(.5+.5*cos(angle-t*2.-.54),45.);
         float radius=.039+.018*smoothstep(-.55,.88,front);
+        if(relay) radius=(.057+.006*front)*(.53+.47*size);
         vec2 v=local/radius;
         float r=length(v);
         float edge=1.-smoothstep(1.-uPixel/radius,1.+uPixel/radius,r);
@@ -330,7 +402,7 @@
         float glow=gauss((d+.010+tilt*.003)/.013)*(.04+.12*spec+.32*sweep);
         color+=vec4(metal,1.)*glow;
       }
-      if(orbital && abs(sky.y)<.4){
+      if(orbital && (abs(sky.y)<.4 || (stellar && p.y<.24))){
         float a=.27+.08*sin(t)+.09*uTilt.x;
         if(uNetwork) a=.225+.018*sin(t)+.03*uTilt.x;
         vec2 q=mat2(cos(a),sin(a),-sin(a),cos(a))*sky;
@@ -352,7 +424,8 @@
         vec2 moon=(q-orbit*vec2(cos(t*2.+.54),sin(t*2.+.54)))*vec2(1.,opening);
         power+=gauss(length(moon)/.009)+.46*gauss(length(moon)/.035);
         color+=vec4(mix(mint,vec3(1.,.96,.79),glint),1.)*visibility*power*(uNetwork?.53:1.);
-        if(uNetwork) satellites(q,opening,a,orbit,t,length(sky)-radius);
+        if(uNetwork && stellar) starMap(p,t,p-sky,a,opening);
+        else if(uNetwork) satellites(q,opening,a,orbit,t,length(sky)-radius);
       }
       // La mèche prolonge exactement la bande de matière du sujet à z=0.
       vec2 art=p/vec2(1.07,1.48683)+.5;
@@ -509,6 +582,7 @@
     }));
     const subject=planes.find(p=>p.l.subject);
     const centers=new Float32Array(marks.length*2);
+    const visibility=new Float32Array(marks.length), nodes=new Float32Array(24);
     const symbols=mono && ecosystem ? await loadMarks(gl).catch(e=>{
       console.warn("Gravures indisponibles, retour à Éclipse",e);
       return null;
@@ -649,9 +723,13 @@
       bind(3,symbols||scene.tex);
       gl.uniform1i(u.uMarks,3);
       gl.uniform1i(u.uNetwork,!!symbols);
-      if(symbols){
-        placeMarks(centers,animated?t:0);
+      if(symbols && constellation){
+        placeStars(nodes,animated?t:0,x,y);
+        gl.uniform4fv(u.uStars,nodes);
+      }else if(symbols){
+        placeMarks(centers,visibility,animated?t:0);
         gl.uniform2fv(u.uCenters,centers);
+        gl.uniform1fv(u.uVisibility,visibility);
       }
       gl.uniform1i(u.uScene,0);gl.uniform1i(u.uBloom,1);gl.uniform1i(u.uSubject,2);
       gl.uniform2f(u.uSpan,sx,sy*CARD_ASPECT);
