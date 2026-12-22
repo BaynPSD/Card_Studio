@@ -158,39 +158,102 @@
   const orbitMode = new URLSearchParams(location.search).get("orbit");
   const relay = orbitMode === "relay";
   const constellation = orbitMode === "stars";
-  const study = ["moons","crown","comets","facets","iris","crystals","mirage","infinity"].indexOf(orbitMode)+1;
-  // Trame fixe, densité animée. Une période complète correspond à la vidéo.
+  const crown=["crown","solstice","abyss","atlas","nova"].indexOf(orbitMode);
+  const study=crown>=0 ? 2 : ["moons","crown","comets","facets","iris","crystals","mirage","infinity"].indexOf(orbitMode)+1;
+
+  // Ciel continu, partagé par la scène et l'export. Coordonnées en largeur de scène.
   function makeCrownSky(){
     const canvas=document.createElement("canvas");
-    const w=canvas.width=432, h=canvas.height=540;
+    canvas.width=864;
+    canvas.height=1080;
     const ctx=canvas.getContext("2d");
-    const pixels=ctx.createImageData(w,h);
-    const bayer=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
+    ctx.scale(864,864);
+    ctx.globalCompositeOperation="lighter";
+    const colors=["35,246,191","255,168,75","20,158,253","84,226,222","166,76,255"];
+    const tint=colors[crown];
+    function glow(x,y,r,alpha,rgb=tint){
+      const gradient=ctx.createRadialGradient(x,y,0,x,y,r);
+      gradient.addColorStop(0,"rgba("+rgb+","+alpha+")");
+      gradient.addColorStop(1,"rgba("+rgb+",0)");
+      ctx.fillStyle=gradient;
+      ctx.fillRect(x-r,y-r,2*r,2*r);
+    }
     let last=-1;
     function render(t){
-      const tick=Math.floor(t*420/(2*Math.PI));
+      const tick=Math.floor(t*840/(2*Math.PI));
       if(last===tick)return canvas;
       last=tick;
-      t=tick*2*Math.PI/420;
-      for(let x=0;x<w;x++){
-        const u=x/w;
-        const top=.135+.068*Math.sin(6*u+t)+.021*Math.sin(15*u-2*t);
-        const belt=.59-.27*u+.097*Math.sin(5*u-2*t);
-        const low=.76+.053*Math.sin(9*u+t)+.018*Math.cos(17*u-t);
-        for(let y=0;y<h;y++){
-          const v=y/h;
-          const a=(v-top)*26, b=(v-belt)*21, c=(v-low)*38;
-          const field=.42/(1+a*a)+.24/(1+b*b)+.17/(1+c*c);
-          const threshold=(bayer[(y%4)*4+x%4]+.5)/16;
-          const dot=Math.min(1,Math.max(0,(field-threshold)*14+.5));
-          const i=4*(y*w+x);
-          pixels.data[i]=24;
-          pixels.data[i+1]=205;
-          pixels.data[i+2]=177;
-          pixels.data[i+3]=dot*49+field*11;
+      t=tick*2*Math.PI/840;
+      ctx.clearRect(0,0,1,1.25);
+      ctx.save();
+      if(crown===0){
+        // Voiles d'aurore superposés, dessinés de la crête vers le ciel.
+        for(let band=0;band<2;band++){
+          for(let j=0;j<90;j++){
+            const s=j/90;
+            ctx.beginPath();
+            for(let k=0;k<=100;k++){
+              const x=k/100;
+              const y=.18+.54*band+.095*Math.sin(6*x+t+band)+.04*Math.sin(15*x-2*t+s)
+                -.24*s+.047*Math.sin(9*x+2*t+s*2);
+              ctx.lineTo(x+.09*s,y);
+            }
+            ctx.strokeStyle="rgba("+tint+","+(.036*(1-s)**3*(1-.5*band))+")";
+            ctx.lineWidth=.009;
+            ctx.stroke();
+          }
+        }
+      }else if(crown===1){
+        glow(.1+.08*Math.sin(t),.25,.48,.21);
+        glow(.93,.85,.39,.09);
+      }else if(crown===2){
+        glow(.53,.02,.72,.24);
+        for(let k=0;k<32;k++){
+          const x=k/30+.09*Math.sin(t+k);
+          const beam=ctx.createLinearGradient(0,0,0,.84);
+          beam.addColorStop(0,"rgba("+tint+",.065)");
+          beam.addColorStop(1,"rgba("+tint+",0)");
+          ctx.fillStyle=beam;
+          ctx.beginPath();
+          ctx.moveTo(x,0);
+          ctx.lineTo(x+.011,0);
+          ctx.lineTo(1.6*x-.2,.84);
+          ctx.lineTo(1.6*x-.31,.84);
+          ctx.fill();
+        }
+      }else if(crown===3){
+        ctx.translate(.5,.315);
+        ctx.rotate(.13*Math.sin(t));
+        ctx.strokeStyle="rgba("+tint+",.21)";
+        ctx.lineWidth=.0008;
+        for(const r of [.417,.428,.563]){
+          ctx.beginPath();ctx.arc(0,0,r,0,2*Math.PI);ctx.stroke();
+        }
+        for(let j=0;j<120;j++){
+          ctx.rotate(Math.PI/60);
+          ctx.beginPath();ctx.moveTo(.43,0);ctx.lineTo(j%5?.436:.453,0);ctx.stroke();
+          if(j%10===0)glow(.417,0,.005,.85);
+        }
+      }else{
+        for(let k=0;k<12;k++){
+          const a=k*2.4+.34*Math.cos(2*t+k);
+          glow(.5+.48*Math.cos(a),.45+.47*Math.sin(a),.33,.094,k%3?tint:"41,108,236");
         }
       }
-      ctx.putImageData(pixels,0,0);
+      ctx.restore();
+      for(let j=0;j<52;j++){
+        const x=(j*.61803)%1+.019*Math.cos(t+j);
+        const y=(j*.399)%1+.028*Math.sin(2*t+j);
+        const alpha=.27+.18*Math.cos(3*t+j);
+        if(crown===2){
+          ctx.lineWidth=.0009;
+          ctx.strokeStyle="rgba("+tint+","+alpha+")";
+          ctx.beginPath();ctx.arc(x,y,.002+.006*(j%5)/4,0,Math.PI*2);ctx.stroke();
+        }else{
+          glow(x,y,.0035,alpha);
+          if(j%7===0)glow(x,y,.017,alpha*.3);
+        }
+      }
       return canvas;
     }
     return {canvas,render};
@@ -201,9 +264,9 @@
     "hyperlend.webp","kinetiq.png","felix-vaults.webp","unit.webp","borsa.png","xyz.webp",
     "project-x.webp","hyperbeat-earn.webp","hypurrfi.webp","ventuals.webp","based.png","morpho-blue.webp",
     "intel.svg","metamask-wallet.webp","trust-wallet-wallet.webp","phantom-wallet.webp","rabby-wallet.webp","rysk.webp",
-    "papertrade.png"
+    "papertrade.png","outcome.png"
   ];
-  const procession=[18,3,4,12,1,13,5,0,2,14,7,9,16,6,11,15,17,10,8];
+  const procession=[19,18,3,4,12,1,13,5,0,2,14,7,9,16,6,11,15,17,10,8];
   // Chaque emplacement termine son propre cycle, même avec un nombre impair de projets.
   function slotCount(slot,total){
     return Math.ceil((procession.length-slot)/total);
@@ -310,6 +373,7 @@
     uniform float uVisibility[${marks.length}];
     uniform vec4 uStars[6];
     const int study = ${study};
+    const int crown = ${crown};
     const bool stellar = ${constellation ? "true" : "false"};
     const bool relay = ${relay ? "true" : "false"};
     uniform sampler2D uScene, uBloom, uSubject;
@@ -327,7 +391,7 @@
     vec3 mint=vec3(.27,1.,.86);
     // On ne conserve que le relief du signe, sans le fond de l'icône.
     float engraving(int id, vec2 v) {
-      const float scale[19]=float[19](.45,.65,.59,.46,.54,.48,.44,.49,.42,.49,.69,.52,.73,.51,.47,.52,.46,.56,.45);
+      const float scale[20]=float[20](.45,.65,.59,.46,.54,.48,.44,.49,.42,.49,.69,.52,.73,.51,.47,.52,.46,.56,.45,.36);
       vec2 cell=vec2(id%4,id/4);
       vec2 st=v*scale[id]+.5;
       if(id==2) st.y+=.05;
@@ -612,13 +676,29 @@
           corona=vec3(.075,.91,.76);
           rim=line(r,.00075)*(.36+.31*light)+gauss(r/.004)*.095;
           halo=exp(-abs(r)*54.)*(.08+.13*light);
-          vec2 cell=floor(p*310.);
-          float threshold=fract(dot(mod(cell,4.),vec2(.5625,.6875)));
-          float veil=.36+.16*sin(7.*angle+t)+.13*sin(120.*r-2.*t+angle*3.);
-          float ink=smoothstep(threshold-.06,threshold+.06,veil);
-          float clearSubject=smoothstep(.018,.034,abs(breach.x));
-          clearSubject*=1.-smoothstep(-.35,-.32,p.y)*(1.-smoothstep(.115,.145,abs(breach.x)));
-          color.rgb+=mint*ink*.105*gauss((r-.052)/.054)*clearSubject;
+          float drift=angle+.42*sin(t);
+          if(crown==0){
+            float curtain=p.y+.48+.075*sin(8.*p.x+t)+.041*sin(17.*p.x-2.*t);
+            color.rgb+=mint*(.14*gauss(curtain/.067)+.10*gauss((curtain+.046)/.018));
+          }else if(crown==1){
+            corona=vec3(1.,.61,.21);
+            float crescent=length(sky+vec2(.026,.015)*sin(t+.8))-.216;
+            rim+=.61*smoothstep(.0,.012,crescent)*(1.-smoothstep(-.001,.003,r));
+            halo*=1.6;
+          }else if(crown==2){
+            corona=vec3(.02,.62,1.);
+            float beam=.5+.5*cos(p.x*45.+p.y*12.+sin(p.x*26.+t*2.)*3.+t);
+            color.rgb+=corona*(.035+.08*beam*beam)*smoothstep(.19,.62,-p.y);
+          }else if(crown==3){
+            rim+=.32*line(r+.028,.0006)+.19*line(r+.042,.0005);
+            rim+=.46*line(r+.018,.006)*pow(.5+.5*cos(64.*angle-2.*t),9.);
+            rim+=.54*line(r+.043,.012)*pow(.5+.5*cos(8.*angle+t),130.);
+          }else if(crown==4){
+            corona=mix(vec3(.63,.24,1.),mint,.5+.5*sin(drift*2.));
+            float arm=sin(3.*angle+34.*r-2.*t+.3*sin(7.*angle+t));
+            rim+=.38*gauss(arm/.31)*gauss((r+.043)/.088);
+            halo+=.11*gauss((r-.036)/.068);
+          }
         }
         vec3 planet=color.rgb*smoothstep(-uPixel,uPixel,r)
                    +vec3(.002,.016,.023)*step(r,0.)
@@ -681,7 +761,11 @@
         if(study==2){
           float shimmer=.5+.5*cos(3.*theta-2.*t);
           float strand=.4*disk+.35*rails+.035*gauss(dr/.018);
-          color+=vec4(.08,.88,.79,1.)*visibility*strand*(.6+.4*shimmer);
+          vec3 tone=vec3(.08,.88,.79);
+          if(crown==1) tone=vec3(1.,.65,.27);
+          if(crown==2) tone=vec3(.12,.7,1.);
+          if(crown==4) tone=mix(vec3(.71,.34,1.),mint,shimmer);
+          color+=vec4(tone,1.)*visibility*strand*(.6+.4*shimmer);
         }else{
           color+=vec4(mix(mint,vec3(1.,.96,.79),glint),1.)*visibility*power*(uNetwork?.53:1.);
         }

@@ -6,6 +6,7 @@ Les signes restent la propriété de leurs marques respectives. Cette illustrati
 - [Borsa](https://www.borsa.cc/about) · [icône](https://framerusercontent.com/images/j8dHMq9iFD5HOM3J3yVbNMZKq0.png)
 - [Based](https://app.based.one/apple-touch-icon.png)
 - Papertrade · visuel fourni par l’utilisateur, conservé dans `papertrade.png`
+- Outcome · logo fourni par l’utilisateur, conservé dans `outcome.png`
 - [Intel.trade](https://intel.trade/favicon.svg)
 - [MetaMask](https://icons.llamao.fi/icons/protocols/metamask-wallet), [Trust Wallet](https://icons.llamao.fi/icons/protocols/trust-wallet-wallet), [Phantom](https://icons.llamao.fi/icons/protocols/phantom-wallet), [Rabby](https://icons.llamao.fi/icons/protocols/rabby-wallet) et [Rysk](https://icons.llamao.fi/icons/protocols/rysk-v12) via DefiLlama
 
