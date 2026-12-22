@@ -226,10 +226,61 @@
         c.beginPath();c.arc(x,y,r,0,2*Math.PI);c.fill();
       }
     });
-    return (target,t)=>layers.forEach((layer,z)=>{
-      const d=[.008,.02,.036][z];
-      target.drawImage(layer,-.05+d*Math.sin(t+z),-.0625+d*Math.cos(t+z),1.1,1.375);
-    });
+    // Limbes de la planète. Le relief est échantillonné sur une sphère
+    // pour comprimer les nuages à l'horizon.
+    const planet=document.createElement("canvas");
+    planet.width=620; planet.height=410;
+    const surface=planet.getContext("2d");
+    const image=surface.createImageData(620,410);
+    for(let y=0;y<410;y++){
+      for(let x=0;x<620;x++){
+        const nx=(x-596)/472, ny=(y-554)/472;
+        const edge=Math.hypot(nx,ny)-1;
+        if(edge>.16)continue;
+        const nz=Math.sqrt(Math.max(0,1-nx*nx-ny*ny));
+        const sun=Math.exp(-((nx+.69)**2)*13);
+        const fog=Math.exp(-Math.abs(edge)*37);
+        const rim=Math.exp(-((edge*255)**2));
+        const rock=cloud(nx*16+nz*4,ny*18+nz*10);
+        const detail=cloud(nx*38+rock*2,ny*46+nz*20);
+        const vapor=Math.max(0,.35+rock+detail*.36);
+        const light=(.15+.85*sun)*(rim*.67+fog*.32+
+          (edge<0 ? vapor*Math.exp(edge*10)*.51 : 0));
+        const i=4*(x+y*620);
+        image.data[i]=1+light*69;
+        image.data[i+1]=4+light*215;
+        image.data[i+2]=7+light*195;
+        image.data[i+3]=255*(edge<0?1:Math.min(1,fog*3));
+      }
+    }
+    surface.putImageData(image,0,0);
+    return (target,t)=>{
+      layers.forEach((layer,z)=>{
+        const d=[.008,.02,.036][z];
+        target.drawImage(layer,-.05+d*Math.sin(t+z),-.0625+d*Math.cos(t+z),1.1,1.375);
+      });
+      target.save();
+      target.globalCompositeOperation="source-over";
+      const px=.455+.014*Math.sin(t), py=.859+.009*Math.cos(t);
+      target.drawImage(planet,px,py,.62,.41);
+      // L'étoile de droite découvre un bref lever de lumière sur l'horizon.
+      const seconds=t*28/(2*Math.PI);
+      const dawn=Math.exp(-(((seconds-23.4)/1.32)**2));
+      if(dawn>.001){
+        const a=-2.51+.032*(seconds-23.4);
+        target.translate(px+.596+.472*Math.cos(a),py+.554+.472*Math.sin(a));
+        target.rotate(a+Math.PI/2);
+        target.globalCompositeOperation="lighter";
+        const light=target.createRadialGradient(0,0,0,0,0,.06);
+        light.addColorStop(0,"rgba(122,255,225,"+.78*dawn+")");
+        light.addColorStop(.21,"rgba(28,253,210,"+.32*dawn+")");
+        light.addColorStop(1,"rgba(4,194,163,0)");
+        target.scale(1.55,.47);
+        target.fillStyle=light;
+        target.fillRect(-.06,-.06,.12,.12);
+      }
+      target.restore();
+    };
   }
 
   // Ciel continu, partagé par la scène et l'export. Coordonnées en largeur de scène.
@@ -875,6 +926,30 @@
         else if(uNetwork && study>0) studyMarks(p,sky,a,opening,t);
         else if(uNetwork && stellar) starMap(p,t,p-sky,a,opening);
         else if(uNetwork) satellites(q,opening,a,orbit,t,length(sky)-radius);
+      }
+      if(crown==0 && p.y>.04 && p.y<.72){
+        // Réponse locale de la brume au passage des trois étoiles filantes.
+        float seconds=t*4.4563384;
+        float left=gauss((seconds-11.24)/.54);
+        float right=gauss((seconds-22.34)/.68);
+        float light=gauss((seconds-2.16)/.59)*gauss((p.x-.16)/.22)
+          +left*gauss((p.x+.35)/.2)+right*gauss((p.x-.35)/.2);
+        float mist=gauss((p.y-.37+.36*abs(p.x))/.17);
+        color.rgb+=mint*cover*mist*light*min(.21,color.g*.56);
+
+        // Poussières proches, en suspension devant le bord des nuages.
+        vec2 grid=p*vec2(8.,10.);
+        vec2 cell=floor(grid);
+        float seed=fract(sin(dot(cell,vec2(53.71,17.92)))*1309.);
+        vec2 drift=.25*vec2(sin(t+seed*62.),cos(2.*t+seed*17.));
+        vec2 local=(fract(grid)-.5-drift-uTilt*.12)/vec2(8.,10.);
+        float sparkle=pow(.5+.5*cos(t*3.+seed*41.),6.);
+        float soft=gauss(length(local)/.011)*.09;
+        float point=gauss(length(local)/(.0015+.002*seed));
+        float ray=gauss(local.x/.001)*gauss(local.y/.016)+gauss(local.y/.001)*gauss(local.x/.01);
+        float alpha=(soft+point*.65+ray*sparkle*.23)*(.19+.81*sparkle);
+        alpha*=smoothstep(.05,.2,p.y)*(1.-smoothstep(.57,.71,p.y))*step(.42,seed);
+        color+=vec4(.49,1.,.91,1.)*alpha;
       }
       // La mèche prolonge exactement la bande de matière du sujet à z=0.
       vec2 art=p/vec2(1.07,1.48683)+.5;
