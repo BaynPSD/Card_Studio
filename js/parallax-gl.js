@@ -161,6 +161,77 @@
   const crown=["crown","solstice","abyss","atlas","nova","aurora"].indexOf(orbitMode);
   const study=crown>=0 ? 2 : ["moons","crown","comets","facets","iris","crystals","mirage","infinity"].indexOf(orbitMode)+1;
 
+  // La nébuleuse est calculée une fois. Les trois profondeurs dérivent ensuite
+  // à des vitesses différentes sur une boucle fermée, sans faire scintiller le grain.
+  function deepSpace(){
+    let seed=217;
+    const random=()=> (seed=seed*16807%2147483647)/2147483647;
+    const field=Float32Array.from({length:65536},()=>random()-.5);
+    function noise(x,y){
+      const i=Math.floor(x), j=Math.floor(y);
+      let a=x-i,b=y-j;
+      a*=a*(3-2*a); b*=b*(3-2*b);
+      const n=(i+256*j)&65535;
+      return (1-b)*((1-a)*field[n]+a*field[(n+1)&65535])
+          + b*((1-a)*field[(n+256)&65535]+a*field[(n+257)&65535]);
+    }
+    function cloud(x,y){
+      let sum=0, amplitude=1;
+      for(let i=0;i<7;i++){
+        sum+=amplitude*noise(x,y);
+        const next=x*1.72-y*1.21;
+        y=y*1.72+x*1.21; x=next;
+        amplitude*=.61;
+      }
+      return sum;
+    }
+    const layers=[0,1,2].map(()=>{
+      const c=document.createElement("canvas");
+      c.width=960; c.height=1200;
+      return c;
+    });
+    const ctx=layers[0].getContext("2d");
+    const pixels=ctx.createImageData(960,1200);
+    for(let y=0;y<1200;y++){
+      for(let x=0;x<960;x++){
+        const u=x/960,v=y/960,i=4*(x+y*960);
+        const w=cloud(4*u+7,4*v);
+        const filaments=cloud(13*u+1.6*w,15*v+w);
+        const bend=.16*w+.055*filaments;
+        const lower=v-1.29+.48*u+bend;
+        const upper=v-.32+.41*u-bend;
+        const band=Math.min(Math.abs(lower),Math.abs(upper));
+        const fog=Math.exp(-band*12)*(1+filaments)*(1+filaments);
+        const vein=Math.exp(-band*86)*(.8+w);
+        const density=(fog*.52+vein*.95)*(.65+.65*random());
+        pixels.data[i]=1+9*density;
+        pixels.data[i+1]=4+40*density;
+        pixels.data[i+2]=8+37*density;
+        pixels.data[i+3]=255;
+      }
+    }
+    ctx.putImageData(pixels,0,0);
+    layers.forEach((layer,z)=>{
+      const c=layer.getContext("2d");
+      for(let i=0;i<[5400,960,128][z];i++){
+        const x=random()*960,y=random()*1200;
+        const r=(.24+.85*random()**3)*[.8,1.3,1.85][z];
+        if(r>1.3){
+          const halo=c.createRadialGradient(x,y,0,x,y,7*r);
+          halo.addColorStop(0,"rgba(92,255,225,.32)");
+          halo.addColorStop(1,"rgba(13,204,182,0)");
+          c.fillStyle=halo;c.fillRect(x-7*r,y-7*r,14*r,14*r);
+        }
+        c.fillStyle="rgba(193,255,244,"+(.15+random()*.72)+")";
+        c.beginPath();c.arc(x,y,r,0,2*Math.PI);c.fill();
+      }
+    });
+    return (target,t)=>layers.forEach((layer,z)=>{
+      const d=[.008,.02,.036][z];
+      target.drawImage(layer,-.05+d*Math.sin(t+z),-.0625+d*Math.cos(t+z),1.1,1.375);
+    });
+  }
+
   // Ciel continu, partagé par la scène et l'export. Coordonnées en largeur de scène.
   function makeCrownSky(){
     const canvas=document.createElement("canvas");
@@ -171,6 +242,7 @@
     ctx.globalCompositeOperation="lighter";
     const colors=["35,246,191","255,168,75","20,158,253","84,226,222","166,76,255"];
     const tint=colors[crown] || colors[0];
+    const space=crown===0 ? deepSpace() : null;
     function glow(x,y,r,alpha,rgb=tint){
       const gradient=ctx.createRadialGradient(x,y,0,x,y,r);
       gradient.addColorStop(0,"rgba("+rgb+","+alpha+")");
@@ -211,6 +283,7 @@
       t=tick*2*Math.PI/840;
       ctx.clearRect(0,0,1,1.25);
       if(crown===0){
+        space(ctx,t);
         night(tick/30);
         return canvas;
       }

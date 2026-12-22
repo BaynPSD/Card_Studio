@@ -2741,6 +2741,11 @@ document.addEventListener("pointerdown", kickVideos, { capture: true });
    🪞 Reflet au sol : clone vivant de la carte, synchronisé à chaque image
    ========================================================================================== */
 (function floorReflection() {
+  if(new URLSearchParams(location.search).get("orbit")==="crown"){
+    stage.classList.add("deep-space");
+    document.querySelector("#sceneBox + span").textContent="🌌 Décor spatial";
+    return;
+  }
   const host = document.createElement("div");
   host.className = "card-reflection";
   host.setAttribute("aria-hidden", "true");

@@ -227,7 +227,8 @@
       const foilAmt = effectGain * (0.55 + 0.45 * Math.min(1.5, parseFloat($v("glare")?.value || 1)));
       const effectGlare = flatEffect ? 0 : effectId.includes("cosmos") ? 0.22 : 0.12;
       /* décor */
-      const bg = scene ? await loadImg(new URL("img/scene/holo-space.png", location.href).href) : null;
+      const floating=scene && renderer?.sky && stage.classList.contains("deep-space");
+      const bg = scene && !floating ? await loadImg(new URL("img/scene/holo-space.png", location.href).href) : null;
       const out = document.createElement("canvas");
       out.width = W; out.height = H;
       const ctx = out.getContext("2d");
@@ -256,7 +257,9 @@
         const hover = renderer ? Math.sin(phase*2)*cardW*.015 : 0;
         const gx = cardX + cardW / 2 - gc.width / 2, gy = cardY + cardH / 2 - gc.height / 2 + hover;
         /* fond */
-        if (bg) {
+        if (floating) {
+          ctx.drawImage(renderer.sky.render($v("animateFrame").checked ? phase : 0),0,0,W,H);
+        } else if (bg) {
           const s = Math.max(W / bg.width, H / bg.height);
           ctx.drawImage(bg, (W - bg.width * s) / 2, (H - bg.height * s) / 2, bg.width * s, bg.height * s);
           if (renderer) {
@@ -274,7 +277,7 @@
           g.addColorStop(0, "#1b2140"); g.addColorStop(1, "#06070d");
           ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
         }
-        if (scene) {
+        if (scene && !floating) {
           /* reflet au sol : la carte retournée, couchée dans la perspective du sol (comme la page), fondue */
           const mirror = cardY + cardH + cardH * (renderer ? .056 : SCENE.gap) - hover;
           rc.globalCompositeOperation = "source-over";
@@ -320,7 +323,7 @@
           ctx.save(); ctx.translate(0, cy); ctx.scale(1, 0.12); ctx.fillStyle = sh; ctx.fillRect(0, -cardW * 0.5, W, cardW); ctx.restore();
         }
         ctx.save();
-        ctx.shadowColor = scene ? "rgba(20,30,70,.38)" : "rgba(0,0,0,.6)";
+        ctx.shadowColor = floating ? "transparent" : scene ? "rgba(20,30,70,.38)" : "rgba(0,0,0,.6)";
         ctx.shadowBlur = cardW * 0.05; ctx.shadowOffsetY = cardW * 0.022;
         ctx.drawImage(gc, gx, gy);
         ctx.restore();
