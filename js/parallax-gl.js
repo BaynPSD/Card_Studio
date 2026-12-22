@@ -158,15 +158,24 @@
   const orbitMode = new URLSearchParams(location.search).get("orbit");
   const relay = orbitMode === "relay";
   const constellation = orbitMode === "stars";
-  const study = ["moons","crown","comets","facets"].indexOf(orbitMode)+1;
+  const study = ["moons","crown","comets","facets","iris","crystals","mirage","infinity"].indexOf(orbitMode)+1;
   const eclipse = ecosystem || new URLSearchParams(location.search).has("eclipse");
   // L'ordre correspond aux canaux du masque GLSL. Chaque gravure garde sa place.
   const marks = [
     "hyperlend.webp","kinetiq.png","felix-vaults.webp","unit.webp","borsa.png","xyz.webp",
     "project-x.webp","hyperbeat-earn.webp","hypurrfi.webp","ventuals.webp","based.png","morpho-blue.webp",
-    "intel.svg","metamask-wallet.webp","trust-wallet-wallet.webp","phantom-wallet.webp","rabby-wallet.webp","rysk.webp"
+    "intel.svg","metamask-wallet.webp","trust-wallet-wallet.webp","phantom-wallet.webp","rabby-wallet.webp","rysk.webp",
+    "papertrade.png"
   ];
-  const procession=[3,4,12,1,13,5,0,2,14,7,9,16,6,11,15,17,10,8];
+  const procession=[18,3,4,12,1,13,5,0,2,14,7,9,16,6,11,15,17,10,8];
+  // Chaque emplacement termine son propre cycle, même avec un nombre impair de projets.
+  function slotCount(slot,total){
+    return Math.ceil((procession.length-slot)/total);
+  }
+  function slotMark(slot,total,step){
+    const count=slotCount(slot,total);
+    return procession[slot+total*((step%count+count)%count)];
+  }
   // Répartir les signes sur la partie visible de l'ellipse. Le retour se fait
   // derrière l'astre, avec un peu plus de vitesse aux extrémités comprimées.
   function placeMarks(out,visibility,t) {
@@ -175,7 +184,8 @@
       if(relay){
         // Deux arcs opposés. Les entrées sont décalées d'un demi-cran.
         const side=i%2 ? -1 : 1;
-        const age=((t/(2*Math.PI)*9+(i-2)*.5+.25+4.5)%9)-4.5;
+        const period=slotCount(i%2,2);
+        const age=((t/(2*Math.PI)*period+(i-2)*.5+.25+period/2)%period)-period/2;
         const fade=Math.max(0,Math.min(1,(1.27-Math.abs(age))/.54));
         visibility[id]=fade*fade*(3-2*fade);
         const angle=age*.92;
@@ -195,46 +205,46 @@
     const anchors=[[-.39,-.126],[-.231,-.015],[-.365,.143],
                    [.255,-.195],[.395,-.057],[.26,.105]];
     anchors.forEach(([px,py],i)=>{
-      const step=t*3/(2*Math.PI)+(i*5%6)/6+.14;
+      const step=t*slotCount(i,6)/(2*Math.PI)+(i*5%6)/6+.14;
       const age=step-Math.floor(step);
       const fade=Math.min(1,Math.min(age,1-age)*7);
       const drift=t+i*2.39;
       nodes[4*i]=px+.018*Math.sin(drift)+x*.018;
       nodes[4*i+1]=py+.014*Math.cos(drift)+y*.012;
-      nodes[4*i+2]=procession[i+6*(Math.floor(step)%3)];
+      nodes[4*i+2]=slotMark(i,6,Math.floor(step));
       nodes[4*i+3]=fade*fade*(3-2*fade);
     });
   }
-  // Les six emplacements se partagent les 18 signes. Les transitions sont
+  // Les six emplacements se partagent les signes. Les transitions sont
   // décalées pour garder un point de lecture stable pendant chaque relais.
   function placeStudy(nodes,t) {
-    const count=study===1 ? 2 : study===4 ? 6 : 4;
+    const count=study===4 ? 6 : [2,3,8].includes(study) ? 4 : 2;
     for(let i=0;i<count;i++){
       const side=i%2 ? 1 : -1;
       const row=Math.floor(i/2);
-      const clock=t*9/(2*Math.PI);
+      const total=study===4 ? 6 : 2;
+      const clock=t*slotCount(i%total,total)/(2*Math.PI);
       let step=clock+.28+(side>0?.47:0);
-      if(study===4) step=clock/3+.26+i/6;
+      if(study===4) step=clock+.26+i/6;
       const age=step-Math.floor(step);
-      let index=2*Math.floor(step)+i%2;
+      let index=Math.floor(step);
       let x=side,y=age;
       if(study===1){
         // Deux lunes opposées oscillent sur les extrémités de l'anneau.
         const a=.68*Math.sin(2*t+.45);
         x=side*Math.cos(a);
         y=side*Math.sin(a);
-      }else if(study===2 || study===3){
+      }else if(study===2 || study===3 || study===8){
         // Deux voisins par côté. Le premier prend le relais du second.
-        index-=2*row;
+        index-=row;
         y=(age+row)*.5;
-      }else{
-        index=6*Math.floor(step)+i;
+      }else if(study===4){
         y=(row-1)*.434+.031*Math.sin(2*t+row+side);
       }
       const k=i*4;
       nodes[k]=x;
       nodes[k+1]=y;
-      nodes[k+2]=procession[(index+18)%18];
+      nodes[k+2]=slotMark(i%total,total,index);
       nodes[k+3]=age;
     }
   }
@@ -260,8 +270,8 @@
     const bool orbital = ${eclipse ? "true" : "false"};
     uniform bool uNetwork;
     uniform sampler2D uMarks;
-    uniform vec2 uCenters[18];
-    uniform float uVisibility[18];
+    uniform vec2 uCenters[${marks.length}];
+    uniform float uVisibility[${marks.length}];
     uniform vec4 uStars[6];
     const int study = ${study};
     const bool stellar = ${constellation ? "true" : "false"};
@@ -281,10 +291,17 @@
     vec3 mint=vec3(.27,1.,.86);
     // On ne conserve que le relief du signe, sans le fond de l'icône.
     float engraving(int id, vec2 v) {
-      const float scale[18]=float[18](.45,.65,.59,.46,.54,.48,.44,.49,.42,.49,.69,.52,.73,.51,.47,.52,.46,.56);
+      const float scale[19]=float[19](.45,.65,.59,.46,.54,.48,.44,.49,.42,.49,.69,.52,.73,.51,.47,.52,.46,.56,.45);
       vec2 cell=vec2(id%4,id/4);
       vec2 st=v*scale[id]+.5;
       if(id==2) st.y+=.05;
+      if(id==18){
+        // Isoler le mot et le tiret de Papertrade du papier tramé fourni.
+        st.x+=.014;
+        if(st.x<.11 || st.x>.925 || st.y<.425 || st.y>.59) return 0.;
+        float ink=textureLod(uMarks,(cell+st)/vec2(4.,5.),1.).g;
+        return 1.-smoothstep(.26,.71,ink);
+      }
       if(any(greaterThan(abs(st-.5),vec2(.495)))) return 0.;
       vec4 c=textureLod(uMarks,(cell+st)/vec2(4.,5.),1.4);
       if(id==12) return c.a;
@@ -332,6 +349,86 @@
         color.rgb*=1.-.65*haze;
         color+=vec4(mix(mint,vec3(.86,1.,.96),.36+facets*.42),1.)*(light+.105*haze);
         color+=vec4(mint,1.)*gauss((r-.91)/.024)*max(0.,cos(atan(v.y,v.x)*3.+t*2.))*.28*presence;
+      }
+    }
+    // Études intérieures. Tout le mouvement reste dans la zone de l'illustration.
+    void innerMarks(vec2 p,vec2 sky,float t){
+      if(abs(p.x)>.47) return;
+      float side=p.x<0.?-1.:1.;
+      vec4 node=uStars[side<0.?0:1];
+      float age=node.w;
+      float phase=t*2.+side;
+      float fade=smoothstep(0.,.16,min(age,1.-age));
+      vec3 silver=vec3(.69,1.,.94);
+      if(study==5){
+        // Deux cadrans dans le disque, la mèche sert d'axe de symétrie.
+        float radial=length(sky);
+        if(radial>.216 || abs(p.x-.0093)<.016) return;
+        float theta=atan(sky.y,sky.x);
+        float ticks=pow(.5+.5*cos(84.*theta-3.*t),8.);
+        float dial=line(radial-.193,.0004)*.23+line(radial-.182,.005)*ticks*.32;
+        vec2 v=(sky-vec2(side*.109,-.031+.022*side*sin(t*2.)))/.078;
+        float r=length(v);
+        float shutter=smoothstep(r-.18,r+.1,fade*1.22);
+        float ink=engraving(int(node.z+.5),v)*shutter*fade;
+        float crescent=gauss((r-.92)/.026)*(.22+.21*cos(atan(v.y,v.x)*2.-phase));
+        float exposed=smoothstep(.112,.13,abs(p.x-.0093))+1.-smoothstep(-.344,-.323,p.y);
+        color.rgb+=min(exposed,1.)*(mint*(dial+crescent+.12*gauss(r))+silver*ink*.94);
+      }else if(study==6){
+        // Verre sphérique. Les reflets suivent la normale, la gravure reste droite.
+        vec2 v=(p-vec2(side*(.281+.023*cos(phase)),.012+.069*sin(phase))-uTilt*.025)/.091;
+        float r=length(v);
+        if(r>1.45) return;
+        vec3 normal=vec3(v,sqrt(max(0.,1.-r*r)));
+        vec3 lamp=normalize(vec3(-.43*side+.22*sin(phase),-.69,.51));
+        float shine=pow(clamp(dot(normal,lamp),0.,1.),56.);
+        float rim=pow(1.-normal.z,2.);
+        float glint=gauss((r-.88)/.045)*max(0.,dot(v,-lamp.xy));
+        vec3 glass=vec3(.004,.033,.047)+mint*(.36*rim+.37*glint+.08*max(v.y,0.));
+        glass+=silver*(shine*.9+engraving(int(node.z+.5),v*1.08)*fade*.9);
+        color.rgb=mix(color.rgb,glass,1.-smoothstep(.98,1.01,r));
+        color.rgb+=mint*(.46*gauss((r-1.)/.018)+.09*gauss((r-1.)/.2));
+      }else if(study==7){
+        // Projection depuis la brume. Un balayage local révèle la gravure.
+        vec2 v=p-vec2(side*.282,.224+.018*sin(phase))-uTilt*.014;
+        if(abs(v.x)>.16 || abs(v.y)>.39) return;
+        float h=-v.y;
+        float ring=length(v*vec2(1.,4.));
+        float base=gauss((ring-.075)/.005)+.55*gauss((ring-.098)/.0025);
+        float cone=.016+.41*max(0.,h);
+        float rays=.56+.44*cos(31.*atan(v.x,max(h,.001))+phase);
+        float shaft=gauss(v.x/cone)*smoothstep(-.01,.02,h)*(1.-smoothstep(.17,.34,h));
+        vec2 uv=(v+vec2(0.,.223+.022*cos(phase)))/.092;
+        float mask=smoothstep(uv.y-.18,uv.y+.18,fade*2.1-1.05);
+        float scan=.84+.16*cos(v.y*970.+t*10.);
+        float ink=engraving(int(node.z+.5),uv)*mask*scan;
+        float lens=length(uv);
+        float circle=gauss((lens-1.)/.021)*(.4+.19*sin(phase+uv.y*4.));
+        color.rgb*=.55+.45*smoothstep(.94,1.,lens);
+        color.rgb+=mint*(circle+.56*base+.18*shaft*rays+.4*gauss(length(v)/.023))+silver*ink;
+      }else{
+        // Les deux boucles passent derrière le monolithe au point de croisement.
+        vec2 local=p-vec2(.009,-.058)-uTilt*.013;
+        if(abs(local.y)>.24 || abs(local.x)<.115) return;
+        float x=local.x/.361;
+        float y=.235*x*sqrt(max(0.,1.-x*x));
+        float distanceToCurve=abs(abs(local.y)-abs(y));
+        float visibility=smoothstep(.115,.19,abs(local.x))*(1.-smoothstep(.98,1.,abs(x)));
+        color.rgb+=mint*visibility*(.31*gauss(distanceToCurve/.002)+.085*gauss(distanceToCurve/.012));
+        for(int i=0;i<4;i++){
+          vec4 n=uStars[i];
+          float a=n.y*3.14159265;
+          vec2 pos=n.x*vec2(.361*sin(a),.1175*sin(2.*a));
+          vec2 v=(local-pos)/.06;
+          float r=length(v);
+          if(r>1.55) continue;
+          float amount=smoothstep(.175,.269,abs(pos.x));
+          float ink=engraving(int(n.z+.5),v);
+          float rim=gauss((r-.94)/.036)*(.35+.26*cos(atan(v.y,v.x)-phase));
+          vec3 gem=vec3(.003,.032,.04)+silver*ink*.9;
+          color.rgb=mix(color.rgb,gem,amount*(1.-smoothstep(.89,.98,r)));
+          color.rgb+=mint*amount*(rim+.09*gauss((r-1.)/.15));
+        }
       }
     }
     void studyMarks(vec2 p,vec2 sky,float a,float opening,float t){
@@ -388,15 +485,11 @@
           color=mix(color,vec4(rock,1.),1.-smoothstep(.98,1.02,r));
           color+=vec4(ice,1.)*(rim+.09*gauss((r-1.)/.21));
         }else if(study==4){
-          // La tranche prend le relais au changement de face.
-          float width=.045+.955*smoothstep(0.,.082,min(age,1.-age));
-          vec2 face=vec2(v.x/width,v.y);
-          float cut=max(abs(face.x)*.91+.43*abs(face.y),abs(face.y)*.78);
-          vec3 glass=vec3(.002,.024,.029)+mint*.08*gauss((cut-.8)/.085);
-          glass+=ice*engraving(int(node.z+.5),face)*smoothstep(.05,.52,width)*.84;
-          glass+=mint*.44*pow(1.-width,3.);
-          color=mix(color,vec4(glass,1.),1.-smoothstep(1.,1.04,cut));
-          color+=vec4(mint,1.)*(.46*line(cut-1.,.014)+.14*line(cut-1.13,.009));
+          float turn=smoothstep(.0,.09,min(age,1.-age));
+          vec3 glass=vec3(.002,.024,.029)+mint*.08*gauss((r-.84)/.085);
+          glass+=ice*mark*turn*.84+mint*.25*gauss(r/.35)*(1.-turn);
+          color=mix(color,vec4(glass,1.),1.-smoothstep(.98,1.02,r));
+          color+=vec4(mint,1.)*(.46*line(length(delta)-radius,.0007)+.14*line(length(delta)-radius*1.1,.0004));
         }else{
           float haze=gauss(r/.9)*fade;
           color.rgb*=1.-.86*haze;
@@ -409,7 +502,7 @@
       }
     }
     void satellites(vec2 q,float opening,float a,float orbit,float t,float limb){
-      for(int id=0;id<18;id++){
+      for(int id=0;id<${marks.length};id++){
         if(uVisibility[id]<=0.) continue;
         vec2 center=uCenters[id];
         float front=center.y;
@@ -461,6 +554,7 @@
       vec2 breach=p-vec2(.009306,-.69478);
       // L'astre recule derrière la mèche. L'anneau passe devant le cadre.
       vec2 sky=p-vec2(.009306,uNetwork?-.403:-.359)-uTilt*vec2(.035,.022);
+      if(uNetwork && study==5) sky+=uTilt*vec2(.024,.012);
       float radius=.228+.006*hit;
       if(orbital && cover>0.){
         if(uAnimate && !uNetwork){
@@ -533,7 +627,8 @@
         vec2 moon=(q-orbit*vec2(cos(t*2.+.54),sin(t*2.+.54)))*vec2(1.,opening);
         power+=gauss(length(moon)/.009)+.46*gauss(length(moon)/.035);
         color+=vec4(mix(mint,vec3(1.,.96,.79),glint),1.)*visibility*power*(uNetwork?.53:1.);
-        if(uNetwork && study>0) studyMarks(p,sky,a,opening,t);
+        if(uNetwork && study>=5) innerMarks(p,sky,t);
+        else if(uNetwork && study>0) studyMarks(p,sky,a,opening,t);
         else if(uNetwork && stellar) starMap(p,t,p-sky,a,opening);
         else if(uNetwork) satellites(q,opening,a,orbit,t,length(sky)-radius);
       }
