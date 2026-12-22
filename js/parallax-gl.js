@@ -59,6 +59,7 @@
     uniform vec2 uWindow, uSize;
     uniform float uTime, uWarp, uTw, uOpacity, uDof, uShock;
     uniform bool uDepthPass, uOutside;
+    uniform int uCloud;
     in vec2 uv;
     in float depth;
     out vec4 color;
@@ -81,6 +82,43 @@
       }
       vec2 st = (p - uRect.xy) / uRect.zw;
       float bias = uDof * max(0.,abs(depth)-.1)*2.1;
+      if(uCloud>0){
+        // Même projection, déformation et profondeur que les nuages intérieurs.
+        // La bifurcation ne commence qu'au bord du calque source.
+        vec2 card=(gl_FragCoord.xy-uWindow*.5)/uSize*vec2(1.,-1.);
+        float reach=abs(card.x)-.5;
+        if(reach<-.024 || card.y>.51) discard;
+        float side=sign(card.x);
+        float x=side>0.?1.-st.x:st.x;
+        float beyond=max(-x,0.);
+        float f=smoothstep(0.,.16,beyond);
+        float curl=sin(21.*st.y+5.*beyond+2.*t+side)+.44*sin(41.*st.y-3.*t);
+        float turn=uCloud==1?.69:uCloud==2?-.76:.18;
+        float y=st.y+beyond*(turn+.108*curl+.16*sin(17.*beyond+t));
+        float drift=beyond*(.73+.19*cos(11.*st.y+t+side))+.027*f*curl;
+        float sampleX=clamp(max(x,0.)+drift,0.,.218);
+        vec2 coord=vec2(side>0.?1.-sampleX:sampleX,y);
+        vec4 bank=texture(uTex,clamp(coord,0.,1.),bias+f*.48);
+        float shape=smoothstep(.015,.23,st.y)*(1.-smoothstep(.73,.98,st.y));
+        shape*=smoothstep(.0,.09,y)*(1.-smoothstep(.84,1.,y));
+        float extent=1.-smoothstep(.035,.31,reach+.014*curl);
+        float mask=smoothstep(-.024,-.015,reach)*shape*extent;
+        // Des filaments se détachent et laissent entrevoir les étoiles.
+        float detail=texture(uTex,vec2(.13+.05*sin(y*8.+t),.43+.16*cos(x*18.+y*4.-t)),1.).g;
+        float thread=smoothstep(.035,.27,detail+.045*curl);
+        float dissolve=uCloud==3?.94:.54;
+        mask*=1.-dissolve*smoothstep(.0,.21,reach)*(1.-thread);
+        color=bank*mask;
+        color.rgb*=1.+f*(.19+.57*thread);
+        if(uCloud==3){
+          vec2 field=uv*vec2(105.,148.)+vec2(2.4*sin(t+uv.y*8.),1.8*cos(t*2.+uv.x*9.));
+          float grain=fract(sin(dot(floor(field),vec2(31.3,17.1)))*1753.);
+          float star=exp(-dot(fract(field)-.5,fract(field)-.5)*39.);
+          float dust=step(.81,grain)*star*shape*extent*f*(.4+.37*sin(53.*y+t*3.+grain*35.));
+          color+=vec4(.31,.91,.78,1.)*dust;
+        }
+        return;
+      }
       color = texture(uTex, clamp(st,0.,1.),bias) * uOpacity;
       if (uTw > 0.) {
         float h=fract(sin(dot(floor(uv*vec2(150.,209.)),vec2(127.1,311.7)))*43758.5453);
@@ -159,6 +197,8 @@
   const relay = orbitMode === "relay";
   const constellation = orbitMode === "stars";
   const crown=["crown","solstice","abyss","atlas","nova","aurora"].indexOf(orbitMode);
+  const cloudStyle=new URLSearchParams(location.search).get("clouds") || "rise";
+  const cloudMode=crown===0 ? ["rise","fall","dust"].indexOf(cloudStyle)+1 : 0;
   const study=crown>=0 ? 2 : ["moons","crown","comets","facets","iris","crystals","mirage","infinity"].indexOf(orbitMode)+1;
 
   // La nébuleuse est calculée une fois. Les trois profondeurs dérivent ensuite
@@ -527,6 +567,7 @@
     uniform vec4 uStars[6];
     const int study = ${study};
     const int crown = ${crown};
+    const bool extended = ${cloudMode ? "true" : "false"};
     const bool stellar = ${constellation ? "true" : "false"};
     const bool relay = ${relay ? "true" : "false"};
     uniform sampler2D uScene, uBloom, uSubject;
@@ -863,9 +904,14 @@
       }
       if(uFrame && uNetwork){
         // Filet satiné stable, sans balayage ni halo extérieur.
-        float bevel=smoothstep(-.013,-.009,d)*cover;
+        float border=cover;
+        if(extended){
+          float opening=smoothstep(.09,.25,p.y)*(1.-smoothstep(.48,.64,p.y));
+          border*=1.-opening;
+        }
+        float bevel=smoothstep(-.013,-.009,d)*border;
         color.rgb=mix(color.rgb,vec3(.008,.045,.049),bevel);
-        color.rgb+=cover*mint*(.23*line(d+.004,.0009)+.09*line(d+.011,.00045));
+        color.rgb+=border*mint*(.23*line(d+.004,.0009)+.09*line(d+.011,.00045));
       } else if(uFrame && abs(d)<.055){
         // Biseau d'obsidienne, deux filets polis et des graduations gravées.
         float edge=1.-smoothstep(.013,.016,-d);
@@ -1080,7 +1126,7 @@
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
     const mono=layers.some(l=>l.subject);
     const custom=layers.find(l=>l.preset==="monolithe-frame");
-    const padX=Math.max(mono && eclipse ? (ecosystem ? .26 : .21) : .07,...layers.map(l=>l.bleed?.x||0));
+    const padX=Math.max(mono && cloudMode ? .35 : mono && eclipse ? (ecosystem ? .26 : .21) : .07,...layers.map(l=>l.bleed?.x||0));
     const padY = Math.max(mono ? .225 : .07, ...layers.map(l => l.bleed?.y || 0));
     const sx=1+2*padX, sy=1+2*padY;
     const pass=(v,f)=>{
@@ -1105,6 +1151,7 @@
       return {l,video,tex:texture(gl,src,!video)};
     }));
     const subject=planes.find(p=>p.l.subject);
+    const clouds=cloudMode && mono && planes.find(p=>p.l.url?.endsWith("09_nuages.webp"));
     const centers=new Float32Array(marks.length*2);
     const visibility=new Float32Array(marks.length), nodes=new Float32Array(24);
     const symbols=mono && ecosystem ? await loadMarks(gl).catch(e=>{
@@ -1165,14 +1212,14 @@
         gl.uniform1f(u.uTime,t);
         gl.uniform1i(u.uTex,0);
       }
-      function layer({l,tex,video},depthOnly=false){
+      function layer({l,tex,video},depthOnly=false,extension=0){
         const u=plan();
         common(u);
         gl.bindVertexArray(mesh.vao);
         const b=video?null:l.bleed;
         const r=b?{x:-b.x,y:-b.y,w:1+2*b.x,h:1+2*b.y}:l.rect||{x:0,y:0,w:1,h:1};
         const d=l.depth||0, d2=l.depth2??d;
-        const pad = !l.bleed && !video && (d || d2) ? .18 : 0;
+        const pad = extension ? .42 : !l.bleed && !video && (d || d2) ? .18 : 0;
         gl.uniform4f(u.uMesh,r.x-(r.x<=0?pad:0),r.y-(r.y<=0?pad:0),
           r.x+r.w+(r.x+r.w>=1?pad:0),r.y+r.h+(r.y+r.h>=1?pad:0));
         gl.uniform4f(u.uRect,r.x,r.y,r.w,r.h);
@@ -1188,6 +1235,7 @@
         const symbolLight=ecosystem ? .16 : .09 + .07 * Math.cos(4*t);
         gl.uniform1f(u.uOpacity,l.pulse ? symbolLight : l.opacity ?? 1);
         gl.uniform1i(u.uOutside,!!l.outsideOnly);
+        gl.uniform1i(u.uCloud,extension);
         gl.uniform1i(u.uDepthPass,depthOnly);
         bind(0,tex);
         if(video && !depthOnly && video.readyState>=2)gl.texImage2D(tex2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,video);
@@ -1268,6 +1316,7 @@
       gl.uniform1i(u.uAnimate,animated);
       gl.drawArrays(gl.TRIANGLES,0,3);
       gl.enable(gl.BLEND);
+      if(clouds) layer(clouds,false,cloudMode);
       for(const p of planes)if(p.l.bleed)layer(p);
       drawDust(true);
       return canvas;
