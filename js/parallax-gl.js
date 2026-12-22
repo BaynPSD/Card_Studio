@@ -159,6 +159,42 @@
   const relay = orbitMode === "relay";
   const constellation = orbitMode === "stars";
   const study = ["moons","crown","comets","facets","iris","crystals","mirage","infinity"].indexOf(orbitMode)+1;
+  // Trame fixe, densité animée. Une période complète correspond à la vidéo.
+  function makeCrownSky(){
+    const canvas=document.createElement("canvas");
+    const w=canvas.width=432, h=canvas.height=540;
+    const ctx=canvas.getContext("2d");
+    const pixels=ctx.createImageData(w,h);
+    const bayer=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
+    let last=-1;
+    function render(t){
+      const tick=Math.floor(t*420/(2*Math.PI));
+      if(last===tick)return canvas;
+      last=tick;
+      t=tick*2*Math.PI/420;
+      for(let x=0;x<w;x++){
+        const u=x/w;
+        const top=.135+.068*Math.sin(6*u+t)+.021*Math.sin(15*u-2*t);
+        const belt=.59-.27*u+.097*Math.sin(5*u-2*t);
+        const low=.76+.053*Math.sin(9*u+t)+.018*Math.cos(17*u-t);
+        for(let y=0;y<h;y++){
+          const v=y/h;
+          const a=(v-top)*26, b=(v-belt)*21, c=(v-low)*38;
+          const field=.42/(1+a*a)+.24/(1+b*b)+.17/(1+c*c);
+          const threshold=(bayer[(y%4)*4+x%4]+.5)/16;
+          const dot=Math.min(1,Math.max(0,(field-threshold)*14+.5));
+          const i=4*(y*w+x);
+          pixels.data[i]=24;
+          pixels.data[i+1]=205;
+          pixels.data[i+2]=177;
+          pixels.data[i+3]=dot*49+field*11;
+        }
+      }
+      ctx.putImageData(pixels,0,0);
+      return canvas;
+    }
+    return {canvas,render};
+  }
   const eclipse = ecosystem || new URLSearchParams(location.search).has("eclipse");
   // L'ordre correspond aux canaux du masque GLSL. Chaque gravure garde sa place.
   const marks = [
@@ -444,14 +480,15 @@
           delta=sky-mat2(cos(a),-sin(a),sin(a),cos(a))*pos;
           radius=.081;
         }else if(study==2){
-          float arc=(progress-.5)*2.52*side;
+          float arc=(progress-.5)*2.19*side;
           vec2 axis=vec2(side*cos(arc),sin(arc));
           delta=sky-axis*.294;
-          fade=smoothstep(.04,.27,min(progress,1.-progress));
-          radius=.054;
+          fade=smoothstep(.035,.236,min(progress,1.-progress));
+          radius=.058;
           float track=length(sky)-.294;
           float arcMask=smoothstep(.12,.25,abs(sky.x))*step(0.,sky.x*side);
-          color+=vec4(mint,1.)*line(track,.0004)*arcMask*.087;
+          float ticks=pow(.5+.5*cos(84.*atan(sky.y,sky.x)-2.*t),9.);
+          color.rgb+=mint*arcMask*(line(track,.00024)*.066+line(track+.012,.003)*ticks*.107);
         }else if(study==3){
           float h=progress;
           float x=.31+.089*sin(h*5.+side*.78);
@@ -490,14 +527,16 @@
           glass+=ice*mark*turn*.84+mint*.25*gauss(r/.35)*(1.-turn);
           color=mix(color,vec4(glass,1.),1.-smoothstep(.98,1.02,r));
           color+=vec4(mint,1.)*(.46*line(length(delta)-radius,.0007)+.14*line(length(delta)-radius*1.1,.0004));
+        }else if(study==2){
+          float cut=1.-smoothstep(.97,1.02,r);
+          float sweep=.5+.5*cos(atan(v.y,v.x)*2.-t*2.-side);
+          vec3 enamel=vec3(.002,.026,.031)+mint*(.06*gauss((r-.83)/.11)+.87*mark);
+          color.rgb=mix(color.rgb,enamel,fade*cut);
+          color.rgb+=mint*fade*gauss((r-.99)/.037)*(.23+.34*sweep);
         }else{
           float haze=gauss(r/.9)*fade;
           color.rgb*=1.-.86*haze;
           color+=vec4(ice,1.)*(.93*mark*fade+.09*haze);
-          if(study==2){
-            float arc=gauss((r-1.)/.036)*(.32+.28*sin(atan(v.y,v.x)*2.+t));
-            color+=vec4(mint,1.)*arc*fade;
-          }
         }
       }
     }
@@ -568,6 +607,19 @@
         float halo=exp(-abs(r)*19.)*rays*(.19+light*.64+hit*.33);
         float rim=line(r,.0009)*(.28+light)+gauss(r/.006)*(.12+light*.48);
         vec3 corona=mix(mint,vec3(.94,1.,.84),light*.82);
+        if(study==2){
+          // Une éclipse à l'encre menthe. Aucun rayon blanc ni flash.
+          corona=vec3(.075,.91,.76);
+          rim=line(r,.00075)*(.36+.31*light)+gauss(r/.004)*.095;
+          halo=exp(-abs(r)*54.)*(.08+.13*light);
+          vec2 cell=floor(p*310.);
+          float threshold=fract(dot(mod(cell,4.),vec2(.5625,.6875)));
+          float veil=.36+.16*sin(7.*angle+t)+.13*sin(120.*r-2.*t+angle*3.);
+          float ink=smoothstep(threshold-.06,threshold+.06,veil);
+          float clearSubject=smoothstep(.018,.034,abs(breach.x));
+          clearSubject*=1.-smoothstep(-.35,-.32,p.y)*(1.-smoothstep(.115,.145,abs(breach.x)));
+          color.rgb+=mint*ink*.105*gauss((r-.052)/.054)*clearSubject;
+        }
         vec3 planet=color.rgb*smoothstep(-uPixel,uPixel,r)
                    +vec3(.002,.016,.023)*step(r,0.)
                    +corona*(rim+halo*smoothstep(-.018,.002,r));
@@ -626,7 +678,13 @@
         float power=(disk+rails+gauss(dr/.022)*.15)*(.51+glint+hit*.35);
         vec2 moon=(q-orbit*vec2(cos(t*2.+.54),sin(t*2.+.54)))*vec2(1.,opening);
         power+=gauss(length(moon)/.009)+.46*gauss(length(moon)/.035);
-        color+=vec4(mix(mint,vec3(1.,.96,.79),glint),1.)*visibility*power*(uNetwork?.53:1.);
+        if(study==2){
+          float shimmer=.5+.5*cos(3.*theta-2.*t);
+          float strand=.4*disk+.35*rails+.035*gauss(dr/.018);
+          color+=vec4(.08,.88,.79,1.)*visibility*strand*(.6+.4*shimmer);
+        }else{
+          color+=vec4(mix(mint,vec3(1.,.96,.79),glint),1.)*visibility*power*(uNetwork?.53:1.);
+        }
         if(uNetwork && study>=5) innerMarks(p,sky,t);
         else if(uNetwork && study>0) studyMarks(p,sky,a,opening,t);
         else if(uNetwork && stellar) starMap(p,t,p-sky,a,opening);
@@ -953,7 +1011,8 @@
       drawDust(true);
       return canvas;
     }
-    return {draw,mono,padX,padY,gl};
+    const sky=mono && study===2 ? makeCrownSky() : null;
+    return {draw,mono,padX,padY,gl,sky};
   }
 
   let mounted=null;
@@ -961,6 +1020,7 @@
     if(!mounted)return;
     cancelAnimationFrame(mounted.raf);
     mounted.canvas.remove();
+    mounted.sky?.remove();
     mounted=null;
   }
   async function mount(layers,amount){
@@ -974,7 +1034,13 @@
     try {
       const renderer=await makeRenderer(canvas,layers,amount,Array.from(front.querySelectorAll(".plx-video")));
       if(mounted!==state||!renderer)return false;
-      const {padX,padY,draw,gl}=renderer;
+      const {padX,padY,draw,gl,sky}=renderer;
+      if(sky){
+        state.sky=sky.canvas;
+        state.sky.className="crown-sky";
+        state.sky.setAttribute("aria-hidden","true");
+        document.getElementById("stage").prepend(state.sky);
+      }
       Object.assign(canvas.style,{left:-padX*100+"%",top:-padY*100+"%",width:(1+2*padX)*100+"%",height:(1+2*padY)*100+"%"});
       const start=performance.now();
       let since=start,frames=0,resolution=Math.min(2,devicePixelRatio||1);
@@ -986,6 +1052,7 @@
         const still=card.classList.contains("plx-still");
         const axis=k=>still?0:Math.min(1,Math.max(-1,+card.style.getPropertyValue("--par-"+k)));
         const t=(now-start)*Math.PI/(ecosystem?14000:7000);
+        if(sky) sky.render(still || !document.getElementById("animateFrame")?.checked ? 0 : t);
         draw(Math.max(1,front.clientWidth*resolution),Math.max(1,front.clientHeight*resolution),axis("x"),axis("y"),t,document.getElementById("animateFrame")?.checked!==false);
         frames++;
         if(!document.hidden && now-since>1500){

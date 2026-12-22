@@ -262,6 +262,12 @@
           if (renderer) {
             ctx.fillStyle = "rgba(0,5,9,.42)";
             ctx.fillRect(0,0,W,H);
+            if(renderer.sky){
+              ctx.save();
+              ctx.imageSmoothingEnabled=false;
+              ctx.drawImage(renderer.sky.render($v("animateFrame").checked ? phase : 0),0,0,W,H);
+              ctx.restore();
+            }
           }
         } else {
           const g = ctx.createRadialGradient(W / 2, H * 0.45, 0, W / 2, H * 0.45, H * 0.8);
