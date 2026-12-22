@@ -158,7 +158,7 @@
   const orbitMode = new URLSearchParams(location.search).get("orbit");
   const relay = orbitMode === "relay";
   const constellation = orbitMode === "stars";
-  const crown=["crown","solstice","abyss","atlas","nova"].indexOf(orbitMode);
+  const crown=["crown","solstice","abyss","atlas","nova","aurora"].indexOf(orbitMode);
   const study=crown>=0 ? 2 : ["moons","crown","comets","facets","iris","crystals","mirage","infinity"].indexOf(orbitMode)+1;
 
   // Ciel continu, partagé par la scène et l'export. Coordonnées en largeur de scène.
@@ -170,13 +170,38 @@
     ctx.scale(864,864);
     ctx.globalCompositeOperation="lighter";
     const colors=["35,246,191","255,168,75","20,158,253","84,226,222","166,76,255"];
-    const tint=colors[crown];
+    const tint=colors[crown] || colors[0];
     function glow(x,y,r,alpha,rgb=tint){
       const gradient=ctx.createRadialGradient(x,y,0,x,y,r);
       gradient.addColorStop(0,"rgba("+rgb+","+alpha+")");
       gradient.addColorStop(1,"rgba("+rgb+",0)");
       ctx.fillStyle=gradient;
       ctx.fillRect(x-r,y-r,2*r,2*r);
+    }
+    // Trajectoires en arrière-plan, loin de l'axe de la mèche.
+    const meteors=[
+      {start:1.0, duration:1.45, x:.96, y:.019, dx:-.39, dy:.158},
+      {start:10.4, duration:1.15, x:.29, y:.39, dx:-.28, dy:.23},
+      {start:21.3, duration:1.6, x:1.03, y:.54, dx:-.29, dy:.19}
+    ];
+    function night(seconds){
+      for(const m of meteors){
+        const u=(seconds-m.start)/m.duration;
+        if(u<=0 || u>=1) continue;
+        const x=m.x+m.dx*u, y=m.y+m.dy*u;
+        const light=Math.sin(Math.PI*u)**2;
+        const tail=Math.min(.36,u)*(1-.44*u);
+        const tx=x-tail*m.dx, ty=y-tail*m.dy;
+        const streak=ctx.createLinearGradient(tx,ty,x,y);
+        streak.addColorStop(0,"rgba(35,246,191,0)");
+        streak.addColorStop(.72,"rgba(70,237,204,"+light*.32+")");
+        streak.addColorStop(1,"rgba(151,255,230,"+light*.86+")");
+        ctx.strokeStyle=streak;
+        ctx.lineWidth=.00135;
+        ctx.beginPath();ctx.moveTo(tx,ty);ctx.lineTo(x,y);ctx.stroke();
+        glow(x,y,.012,light*.22);
+        glow(x,y,.0036,light*.92,"153,255,231");
+      }
     }
     let last=-1;
     function render(t){
@@ -185,8 +210,12 @@
       last=tick;
       t=tick*2*Math.PI/840;
       ctx.clearRect(0,0,1,1.25);
-      ctx.save();
       if(crown===0){
+        night(tick/30);
+        return canvas;
+      }
+      ctx.save();
+      if(crown===5){
         // Voiles d'aurore superposés, dessinés de la crête vers le ciel.
         for(let band=0;band<2;band++){
           for(let j=0;j<90;j++){
@@ -677,7 +706,7 @@
           rim=line(r,.00075)*(.36+.31*light)+gauss(r/.004)*.095;
           halo=exp(-abs(r)*54.)*(.08+.13*light);
           float drift=angle+.42*sin(t);
-          if(crown==0){
+          if(crown==5){
             float curtain=p.y+.48+.075*sin(8.*p.x+t)+.041*sin(17.*p.x-2.*t);
             color.rgb+=mint*(.14*gauss(curtain/.067)+.10*gauss((curtain+.046)/.018));
           }else if(crown==1){
