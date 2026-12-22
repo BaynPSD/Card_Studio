@@ -7795,4 +7795,8 @@ body:has(#animateFrame:not(:checked)) .card.plx-monolithe .card__front::after { 
 }
 
 /* Le pop-out WebGL doit pouvoir franchir le cadre dans le rendu holo. */
+/* En mode basique, le navigateur et la vidéo montrent la même lumière. */
+.god-orbit .card.plx-monolithe[data-rarity="common"] .card__front > :is(.card__shine,.card__glare,.card__glare2,.card__glitter) {
+  display: none !important;
+}
 .card.plx-stack.cm-card .card__front { overflow: visible; }

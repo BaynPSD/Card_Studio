@@ -271,19 +271,21 @@
       if(!uMono)return;
 
       float t=uAnimate?uTime:1.;
-      float pulse=.5+.5*cos(t*4.);
+      float pulse=uNetwork?.5:.5+.5*cos(t*4.);
       float age=mod(t,3.14159265);
-      float hit=uAnimate?exp(-age*6.)+exp((age-3.14159265)*20.):0.;
+      float hit=uAnimate && !uNetwork ? exp(-age*6.)+exp((age-3.14159265)*20.):0.;
       float tilt=dot(uTilt,vec2(.47,.22));
       float sheen=gauss((p.x+.38*p.y-tilt)*6.);
-      color.rgb+=cover*(vec3(.014,.028,.034)*sheen);
+      if(!uNetwork) color.rgb+=cover*(vec3(.014,.028,.034)*sheen);
       vec2 breach=p-vec2(.009306,-.69478);
       // L'astre recule derrière la mèche. L'anneau passe devant le cadre.
       vec2 sky=p-vec2(.009306,uNetwork?-.403:-.359)-uTilt*vec2(.035,.022);
       float radius=.228+.006*hit;
       if(orbital && cover>0.){
-        float wave=uAnimate?gauss((p.y-.95+age*2.15-.42*p.x*p.x)/.108):0.;
-        color.rgb+=color.rgb*vec3(.21,.56,.52)*wave*(uNetwork?.26:1.);
+        if(uAnimate && !uNetwork){
+          float wave=gauss((p.y-.95+age*2.15-.42*p.x*p.x)/.108);
+          color.rgb+=color.rgb*vec3(.21,.56,.52)*wave;
+        }
         float r=length(sky)-radius;
         float angle=atan(sky.y,sky.x);
         float light=pow(.5+.5*cos(angle+1.97+.54*sin(t*2.)),4.);
@@ -583,8 +585,10 @@
         gl.uniform1f(u.uDof,l.dof===false?0:1);
         gl.uniform1f(u.uWarp,l.warp||0);
         gl.uniform1f(u.uTw,l.tw||0);
-        gl.uniform1f(u.uShock,mono && animated && d<-10?1:0);
-        gl.uniform1f(u.uOpacity, l.pulse ? .09 + .07 * Math.cos(4*t) : l.opacity ?? 1);
+        gl.uniform1f(u.uShock,mono && !ecosystem && animated && d<-10?1:0);
+        // Écosystème conserve le niveau lumineux du symbole sur toute la boucle.
+        const symbolLight=ecosystem ? .16 : .09 + .07 * Math.cos(4*t);
+        gl.uniform1f(u.uOpacity,l.pulse ? symbolLight : l.opacity ?? 1);
         gl.uniform1i(u.uOutside,!!l.outsideOnly);
         gl.uniform1i(u.uDepthPass,depthOnly);
         bind(0,tex);

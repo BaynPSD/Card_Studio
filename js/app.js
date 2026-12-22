@@ -2672,6 +2672,7 @@ async function holoRestore() {
     document.body.classList.add("god-demo");
     document.title = "God Candle — Card Studio";
     if(new URLSearchParams(location.search).has("orbit")){
+      document.body.classList.add("god-orbit");
       settings.rotMax=5;
       rotMaxInput.value=5;
       rotOut.textContent="5°";
