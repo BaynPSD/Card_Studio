@@ -2741,7 +2741,7 @@ document.addEventListener("pointerdown", kickVideos, { capture: true });
    🪞 Reflet au sol : clone vivant de la carte, synchronisé à chaque image
    ========================================================================================== */
 (function floorReflection() {
-  if(["crown","horizon","skyline","whale","summit","gravity"].includes(new URLSearchParams(location.search).get("orbit"))){
+  if(["crown","horizon","skyline","whale","summit","gravity","veil","imprint","bull","pearls","shards"].includes(new URLSearchParams(location.search).get("orbit"))){
     stage.classList.add("deep-space");
     document.querySelector("#sceneBox + span").textContent="🌌 Décor spatial";
     return;

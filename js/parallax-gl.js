@@ -158,7 +158,7 @@
   const orbitMode = new URLSearchParams(location.search).get("orbit");
   const relay = orbitMode === "relay";
   const constellation = orbitMode === "stars";
-  const design=["crown","horizon","skyline","whale","summit","gravity"].indexOf(orbitMode);
+  const design=["crown","horizon","skyline","whale","summit","gravity","veil","imprint","bull","pearls","shards"].indexOf(orbitMode);
   const crown=design>=0 ? 0 : ["crown","solstice","abyss","atlas","nova","aurora"].indexOf(orbitMode);
   const study=crown>=0 ? 2 : ["moons","crown","comets","facets","iris","crystals","mirage","infinity"].indexOf(orbitMode)+1;
 
@@ -530,7 +530,7 @@
       const total=study===4 ? 6 : 2;
       const clock=t*slotCount(i%total,total)/(2*Math.PI);
       let step=clock+.28+(side>0?.47:0);
-      if(study===2 && design===2) step=clock*.5+.28+(side>0?.47:0)+row*.5;
+      if(study===2 && (design===2 || design===10)) step=clock*.5+.28+(side>0?.47:0)+row*.5;
       if(study===4) step=clock+.26+i/6;
       const age=step-Math.floor(step);
       let index=Math.floor(step);
@@ -542,7 +542,7 @@
         y=side*Math.sin(a);
       }else if(study===2 || study===3 || study===8){
         // Deux voisins par côté. Le premier prend le relais du second.
-        if(study===2 && design===2) index=2*index+row;
+        if(study===2 && (design===2 || design===10)) index=2*index+row;
         else index-=row;
         y=(age+row)*.5;
       }else if(study===4){
@@ -873,6 +873,90 @@
         color+=vec4(mint,1.)*light;
       }
     }
+    // Même courbe pour le rideau lumineux et les médaillons suspendus.
+    float curtain(float x,float t){
+      return -.327+.087*sin(7.*x+2.*t)+.048*sin(13.*x-t)+.014*sin(25.*x+t);
+    }
+    float chartHigh(float i,float t){
+      return -.16-.017*i-.046*sin(i*1.41+t)-.047*sin(i*.62+2.*t);
+    }
+    vec2 shardCenter(float i,float t){
+      float side=mod(i,2.)<.5?-1.:1.;
+      float row=floor(i*.5);
+      return vec2(side*(.229+.16*row+.042*sin(t*2.+i)),
+                  -.442+.34*row+.063*cos(t*2.+2.*i)+.06*side)+uTilt*(.026+.023*row);
+    }
+    void newScenes(vec2 p,float t){
+      vec2 q=p-uTilt*.029;
+      float edge=1.-smoothstep(.51,.76,abs(p.x));
+      if(design==6){
+        float x=q.x+.084*q.y;
+        float y=q.y-curtain(x,t);
+        float folds=terrain(vec2(86.*x+sin(t*3.+x*14.),cos(t)+5.));
+        float mist=terrain(vec2(x*19.+sin(t),2.*q.y+cos(t)));
+        float beam=exp(-abs(y)*5.8)*(.22+.78*folds)*(.23+.77*mist);
+        float hem=.22*gauss(y/.009)+.47*gauss(y/.053);
+        float fade=smoothstep(-.92,-.61,p.y)*(1.-smoothstep(-.01,.094,y));
+        color+=vec4(.115,.97,.78,1.)*edge*fade*(beam+.36*hem);
+      }else if(design==7){
+        // Sablier organique en encre, avec de fines lignes de niveau.
+        vec2 v=(q-vec2(0.,-.405+.019*sin(t*2.)))/vec2(.445,.174);
+        float x=abs(v.x);
+        float profile=.31+.704*smoothstep(.04,.67,x);
+        float d=length(vec2(max(0.,x-.63)*2.68,v.y/profile))-1.;
+        float flow=terrain(v*vec2(6.,4.)+vec2(sin(t),cos(t)));
+        float ripple=pow(.5+.5*cos(57.*d+6.*flow-4.*t),6.);
+        float skin=(1.-smoothstep(-.04,.01,d))*(.04+flow*.14+ripple*.14);
+        float rim=.55*gauss(d/.014)+.13*gauss(d/.086);
+        color+=vec4(mint,1.)*(skin+rim)*(.73+.24*sin(v.x*4.+t*2.));
+      }else if(design==8){
+        // La bougie centrale remplace les colonnes du milieu.
+        float i=floor(q.x/.041+.5);
+        if(abs(i)<3. || abs(i)>16.)return;
+        float x=q.x-i*.041;
+        float high=chartHigh(i,t);
+        float len=.044+.11*terrainHash(vec2(i,4.));
+        float y=q.y-high-len*.5;
+        float body=max(abs(x)-.012,abs(y)-len*.5);
+        float wick=abs(y)-len*.5-.036;
+        float hollow=step(.62,terrainHash(vec2(i,13.)));
+        float ink=(1.-smoothstep(.0,.002,body))*(1.-.91*hollow)+.42*line(body,.0006);
+        ink+=line(x,.0006)*step(wick,0.)*step(0.,body);
+        float sweep=gauss((i-19.*sin(t))*.29);
+        color+=vec4(mint,1.)*edge*ink*(.32+.42*sweep+.076*cos(i));
+      }else if(design==9){
+        // Microbulles qui dérivent à des vitesses différentes.
+        for(int j=0;j<20;j++){
+          float i=float(j);
+          float h=fract(i*.618+t*float(1+j%3)/6.2831853);
+          float x=(.152+.358*terrainHash(vec2(i,41.))+.047*sin(i+t*2.+h*6.))*sign(sin(i+1.));
+          vec2 b=q-vec2(x,.36-h*1.04);
+          float size=.004+.023*terrainHash(vec2(i,15.));
+          float d=length(b)-size;
+          float rim=.26*line(d,.0007)+.62*gauss(length(b+size*vec2(.56,.59))/.0029);
+          color+=vec4(mint,1.)*rim*sin(h*3.14159);
+        }
+      }else if(design==10){
+        for(int j=0;j<14;j++){
+          float i=float(j);
+          vec2 origin=shardCenter(mod(i,4.),t);
+          float size=j<4?1.:.13+.21*terrainHash(vec2(i,8.));
+          if(j>=4)origin+=vec2(.19*cos(i*4.+t),.22*sin(i*1.5+2.*t));
+          vec2 v=(p-origin)/size;
+          if(dot(v,v)>.076)continue;
+          float a=.53*sin(i*3.7+2.*t)+.51*sign(origin.x);
+          v=mat2(cos(a),sin(a),-sin(a),cos(a))*v;
+          float d=max(max(abs(v.x+.18*v.y)-.099,abs(v.y)-.179),
+                      max(abs(v.x-.61*v.y)-.122,abs(v.x+.49*v.y)-.142));
+          float facets=step(.0,v.x+.25*v.y)*.055+step(.0,v.x-.66*v.y)*.047;
+          float spec=gauss((v.x+.27*v.y-.15*sin(i+t*3.))/.031);
+          float rim=line(d,.0007/size)*(.36+.35*sin(i+t+11.*v.y));
+          vec3 mineral=vec3(.001,.014,.024)+mint*(facets+.16*spec+.15*gauss(d/.011));
+          color=mix(color,vec4(mineral,1.),1.-smoothstep(-.001,.001,d));
+          color+=vec4(mint,1.)*rim;
+        }
+      }
+    }
     void studyMarks(vec2 p,vec2 sky,float a,float opening,float t){
       for(int i=0;i<6;i++){
         if(i>=(study==1?2:study==4?6:4))break;
@@ -886,7 +970,31 @@
           delta=sky-mat2(cos(a),-sin(a),sin(a),cos(a))*pos;
           radius=.081;
         }else if(study==2){
-          if(design>=3){
+          if(design>=6){
+            float h=progress;
+            fade=smoothstep(.02,.23,min(h,1.-h));
+            radius=.059;
+            if(design==6){
+              float x=side*(.138+.438*h);
+              float y=curtain(x,t);
+              delta=p-uTilt*.029-vec2(x-.084*y,y);
+            }else if(design==7){
+              float x=side*(.145+.416*h);
+              delta=p-uTilt*.029-vec2(x,-.073+.064*sin(7.*x+2.*t));
+            }else if(design==8){
+              float x=side*(.17+.38*h);
+              float y=mix(chartHigh(x/.041,t),-.19-.4*x,.61);
+              delta=p-uTilt*.029-vec2(x,y-.162);
+            }else if(design==9){
+              float x=side*(.251+.205*h+.067*sin(8.*h+side+t*2.));
+              delta=p-uTilt*.037-vec2(x,.327-.984*h);
+              radius=.042+.042*sin(h*3.14159);
+            }else{
+              delta=p-shardCenter(float(i),t);
+              fade=smoothstep(.0,.19,min(age,1.-age));
+              radius=.064;
+            }
+          }else if(design>=3){
             float h=progress;
             fade=smoothstep(.02,.23,min(h,1.-h));
             if(design==3){
@@ -966,6 +1074,13 @@
           float cut=1.-smoothstep(.97,1.02,r);
           float sweep=.5+.5*cos(atan(v.y,v.x)*2.-t*2.-side);
           vec3 enamel=vec3(.002,.026,.031)+mint*(.06*gauss((r-.83)/.11)+.87*mark);
+          if(design==9){
+            float reflection=gauss(length(v+vec2(.47,.59))/.114);
+            float film=pow(.5+.5*cos(atan(v.y,v.x)+2.16+.42*sin(t*3.)),5.);
+            enamel=mix(color.rgb*.56,enamel,.27)+mint*(.66*mark+.27*gauss((r-.88)/.11)*film);
+            enamel+=ice*(.92*reflection+.32*gauss((r-.79)/.048)*film);
+            sweep+=1.15*film;
+          }
           // Conserver l'opacité de l'émail même au-delà du masque de carte.
           color=mix(color,vec4(enamel,1.),fade*cut);
           color+=vec4(mint,1.)*fade*gauss((r-.99)/.037)*(.23+.34*sweep);
@@ -1124,7 +1239,8 @@
       }
       vec4 beforeOrbit=color;
       if(design==2)constellationLines(p,t);
-      if(design>=3 && uNetwork) landscape(p,t);
+      if(design>=3 && design<=5 && uNetwork) landscape(p,t);
+      if(design>=6 && uNetwork) newScenes(p,t);
       if(orbital && (abs(sky.y)<.4 || (stellar && p.y<.24) || study>0)){
         float a=.27+.08*sin(t)+.09*uTilt.x;
         if(uNetwork) a=.225+.018*sin(t)+.03*uTilt.x;
