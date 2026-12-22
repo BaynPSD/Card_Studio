@@ -158,12 +158,64 @@
   const orbitMode = new URLSearchParams(location.search).get("orbit");
   const relay = orbitMode === "relay";
   const constellation = orbitMode === "stars";
-  const design=["crown","horizon","skyline"].indexOf(orbitMode);
+  const design=["crown","horizon","skyline","whale","summit","gravity"].indexOf(orbitMode);
   const crown=design>=0 ? 0 : ["crown","solstice","abyss","atlas","nova","aurora"].indexOf(orbitMode);
   const study=crown>=0 ? 2 : ["moons","crown","comets","facets","iris","crystals","mirage","infinity"].indexOf(orbitMode)+1;
 
   // La nébuleuse est calculée une fois. Les trois profondeurs dérivent ensuite
   // à des vitesses différentes sur une boucle fermée, sans faire scintiller le grain.
+  // Cétacé à l'encre. Les deux nageoires et les lobes de la queue
+  // suivent la vague du dos avec des déphasages distincts.
+  function whaleAtlas(){
+    const atlas=document.createElement("canvas");
+    atlas.width=1440;
+    atlas.height=600;
+    const c=atlas.getContext("2d");
+    let seed=291;
+    const random=()=> (seed=seed*16807%2147483647)/2147483647;
+    const flecks=Array.from({length:1450},()=>[random()*1160-580,random()*280-140,random()**4]);
+    return {atlas,paint(t){
+      c.setTransform(1,0,0,1,720,300);
+      c.clearRect(-720,-300,1440,600);
+      const tail=Math.sin(t*3)*72, fin=Math.sin(t*3-1.6)*54;
+      const paint=(path,fill,stroke,width)=>{
+        const shape=new Path2D(path);
+        if(fill){c.fillStyle=fill;c.fill(shape);}
+        c.strokeStyle=stroke;c.lineWidth=width;c.stroke(shape);
+        return shape;
+      };
+      const ink="#031419", edge="#66efd5";
+      const gradient=c.createLinearGradient(0,-118,15,118);
+      ["#74e6d3","#104144","#031118","#092d32","#4dc2b8"].forEach((col,i)=>gradient.addColorStop(i/4,col));
+      paint(`M-173 42 Q-180 145 -370 ${181-fin} Q-303 100 -266 21Z`,ink,"#297976",2);
+      const body=paint(`M-551 -21 Q-529 -84 -327 -108 Q-186 -130 -27 -80
+        Q78 -45 133 -67 Q125 -48 104 -39 Q260 ${7+tail*.42} 414 ${tail-32}
+        Q435 ${tail-110} 554 ${tail-157} Q493 ${tail-90} 503 ${tail-23}
+        Q535 ${tail+22} 600 ${tail+65} Q485 ${tail+53} 416 ${tail+3}
+        C225 ${tail+37} 48 73 -153 103 Q-365 148 -511 37 Q-559 3 -551 -21Z`,gradient,edge,2);
+      c.save();c.clip(body);
+      // Fines veines sous la peau, entraînées par le mouvement de la queue.
+      for(let j=0;j<28;j++){
+        const depth=j*3.1;
+        paint(`M-552 -17 C-404 ${-171+depth} -184 ${-122+depth} 35 ${-65+depth}
+          Q246 ${tail*.5+depth*.45} 462 ${tail-36+depth*.6}`,null,"#7cebd627",.9);
+      }
+      for(const [x,y,a] of flecks){
+        c.fillStyle="rgba(146,255,234,"+(.08+.76*a)+")";
+        c.fillRect(x,y,1+a*2,1+a*2);
+      }
+      for(let i=0;i<17;i++){
+        paint(`M-554 -17 Q-430 ${176-i*7} -103 ${117-i*5} Q175 ${48-i*4} 450 ${tail-i*2}`,null,"#5de3cf66",1.3);
+      }
+      paint("M-550 -18 Q-431 22 -322 -3",null,"#010b10",6);
+      paint("M-550 -21 Q-431 19 -322 -6",null,edge,1.8);
+      c.restore();
+      paint(`M-211 17 Q-133 24 52 ${189+fin} Q-113 ${178+fin} -245 37`,gradient,edge,2);
+      for(let i=0;i<6;i++)paint(`M-211 34 Q-106 ${68+i*11+fin*.45} 44 ${186+fin}`,null,"#48cbb99c",1.4);
+      c.fillStyle="#aaffed";c.shadowColor=edge;c.shadowBlur=14;
+      c.beginPath();c.arc(-299,1,5,0,2*Math.PI);c.fill();c.shadowBlur=0;
+    }};
+  }
   function deepSpace(){
     let seed=217;
     const random=()=> (seed=seed*16807%2147483647)/2147483647;
@@ -764,6 +816,63 @@
         color.rgb+=mint*(gauss(length(v)/.005)+.16*gauss(length(v)/.026)+.6*rays);
       }
     }
+    uniform sampler2D uWhale;
+    // Un seul espace de projection pour les deux côtés du cadre.
+    void landscape(vec2 p,float t){
+      float fade=1.-smoothstep(.675,.81,abs(p.x));
+      vec2 q=p-uTilt*.024;
+      if(design==3){
+        q-=vec2(.085*sin(t),-.385+.042*cos(2.*t));
+        float a=.16+.073*sin(2.*t);
+        vec2 st=mat2(cos(a),-sin(a),sin(a),cos(a))*q/vec2(1.44,.60)+.5;
+        if(abs(st.y-.5)<.5){
+          vec4 whale=texture(uWhale,st);
+          color=whale*fade+color*(1.-whale.a*fade);
+        }
+      }else if(design==4){
+        // Trois crêtes gravées. Chaque chaîne glisse à sa propre vitesse.
+        vec2 sun=q-vec2(-.212,-.425+.04*sin(t));
+        float r=length(sun)-.145;
+        float crescent=smoothstep(.138,.142,length(sun-vec2(.045,-.026)));
+        color+=vec4(mint,1.)*crescent*(.094*gauss(r/.033)+.68*(1.-smoothstep(-.003,0.,r)));
+        for(int i=0;i<3;i++){
+          float z=float(i);
+          float x=p.x+(.013+.029*z)*sin(t+.6*z)+uTilt.x*(.017+.03*z);
+          float n=terrain(vec2(x*7.,z*8.))+.34*terrain(vec2(x*23.,z))+.12*terrain(vec2(x*71.,z));
+          float h=p.y+.132+.34*abs(x)-z*.118-.27*n+.14+uTilt.y*.021*z;
+          float snow=terrain(vec2(x*89.+h*31.,h*54.));
+          float light=(.27+.68*snow)*exp(-abs(h)*22.);
+          float etch=pow(.5+.5*cos(h*212.+snow*3.),5.);
+          float opacity=fade*smoothstep(-.002,.002,h)*(1.-smoothstep(.03,.24,p.y));
+          vec3 rock=vec3(.003,.022,.028)+mint*light*(.15+.28*etch+.24*snow);
+          color=mix(color,vec4(rock,1.),opacity);
+          color+=vec4(mint,1.)*fade*(1.-smoothstep(.055,.21,p.y))*(.37*line(h,.001)+.074*gauss(h/.023));
+        }
+      }else if(design==5){
+        // Disque d'accrétion. Les images déviées au-dessus et sous l'ombre
+        // se rejoignent dans le disque vu de profil.
+        q-=vec2(.108*sin(t),-.332+.04*cos(2.*t));
+        float a=.30+.061*sin(t);
+        q=mat2(cos(a),sin(a),-sin(a),cos(a))*q;
+        float r=length(q);
+        float horizon=.201;
+        float bend=sqrt(max(0.,.0625-q.x*q.x));
+        float lane=q.y+.017*sin(6.*q.x+t);
+        float sheet=min(abs(lane),min(abs(lane+bend),abs(lane-.86*bend)));
+        float spin=atan(q.y,q.x);
+        float grain=terrain(vec2(r*41.-3.*sin(4.*spin-t*4.),sheet*172.));
+        float bands=.48+.34*sin(sheet*415.+grain*3.)+.18*sin(sheet*1120.);
+        float light=gauss(sheet/.042)*(.26+.74*bands)*(.38+.65*grain);
+        light+=.34*gauss(sheet/.006)+.09*gauss(sheet/.095);
+        light*=fade*(1.-smoothstep(.21,.82,abs(q.x)))*(.61+.26*cos(spin-t*2.));
+        float front=smoothstep(-.008,.01,lane);
+        float hole=1.-smoothstep(horizon-.002,horizon,r);
+        color=mix(color,vec4(.001,.006,.011,1.),hole);
+        light*=1.-hole*(1.-front);
+        light+=.24*gauss((r-horizon)/.004)+.15*gauss((r-horizon)/.021);
+        color+=vec4(mint,1.)*light;
+      }
+    }
     void studyMarks(vec2 p,vec2 sky,float a,float opening,float t){
       for(int i=0;i<6;i++){
         if(i>=(study==1?2:study==4?6:4))break;
@@ -777,7 +886,24 @@
           delta=sky-mat2(cos(a),-sin(a),sin(a),cos(a))*pos;
           radius=.081;
         }else if(study==2){
-          if(design==1){
+          if(design>=3){
+            float h=progress;
+            fade=smoothstep(.02,.23,min(h,1.-h));
+            if(design==3){
+              float x=side*(.21+.32*h);
+              delta=p-vec2(x,-.027-.158*h+.028*sin(3.*t+side+h*5.))-uTilt*.035;
+            }else if(design==4){
+              float x=side*(.176+.396*h);
+              delta=p-vec2(x,-.152+.12*sin(h*3.14159)+.033*sin(t*2.+side))-uTilt*.043;
+            }else{
+              float x=side*(.296+.334*h);
+              float a=.30+.061*sin(t);
+              vec2 pos=vec2(x,-.017*sin(6.*x+t));
+              delta=p-uTilt*.024-vec2(.108*sin(t),-.332+.04*cos(2.*t))
+                    -mat2(cos(a),-sin(a),sin(a),cos(a))*pos;
+            }
+            radius=.056;
+          }else if(design==1){
             // Les lunes rasent la courbure de la planète.
             float x=side*(.285+.111*cos(progress*3.14159265)+.016*sin(t*2.+side));
             float y=-sqrt(.94*.94-x*x);
@@ -840,8 +966,9 @@
           float cut=1.-smoothstep(.97,1.02,r);
           float sweep=.5+.5*cos(atan(v.y,v.x)*2.-t*2.-side);
           vec3 enamel=vec3(.002,.026,.031)+mint*(.06*gauss((r-.83)/.11)+.87*mark);
-          color.rgb=mix(color.rgb,enamel,fade*cut);
-          color.rgb+=mint*fade*gauss((r-.99)/.037)*(.23+.34*sweep);
+          // Conserver l'opacité de l'émail même au-delà du masque de carte.
+          color=mix(color,vec4(enamel,1.),fade*cut);
+          color+=vec4(mint,1.)*fade*gauss((r-.99)/.037)*(.23+.34*sweep);
         }else{
           float haze=gauss(r/.9)*fade;
           color.rgb*=1.-.86*haze;
@@ -950,7 +1077,7 @@
         vec3 planet=color.rgb*smoothstep(-uPixel,uPixel,r)
                    +vec3(.002,.016,.023)*step(r,0.)
                    +corona*(rim+halo*smoothstep(-.018,.002,r));
-        if(crown==0 && r<0. && design!=2) planet+=lunarSurface(sky/radius,t);
+        if(crown==0 && r<0. && design<2) planet+=lunarSurface(sky/radius,t);
         if(design==1){
           // Atmosphère oblique, qui se dissipe avant les nuages.
           float sunrise=gauss((sky.x+.21*cos(t))/.112);
@@ -958,7 +1085,7 @@
           planet+=mint*(.12+.46*sunrise)*air;
           planet=mix(planet,color.rgb,smoothstep(-.32,-.074,p.y));
         }
-        if(design==2)planet=color.rgb;
+        if(design>=2)planet=color.rgb;
         float wick=(1.-smoothstep(.012,.015,abs(breach.x)))*step(-.32,p.y);
         vec2 st=(p/vec2(1.07,1.48683)+.5-vec2(.39564,.21875))/vec2(.22848,.53590);
         float body=texture(uSubject,clamp(st,0.,1.)).a*step(0.,st.y)*step(0.,min(st.x,1.-st.x));
@@ -997,6 +1124,7 @@
       }
       vec4 beforeOrbit=color;
       if(design==2)constellationLines(p,t);
+      if(design>=3 && uNetwork) landscape(p,t);
       if(orbital && (abs(sky.y)<.4 || (stellar && p.y<.24) || study>0)){
         float a=.27+.08*sin(t)+.09*uTilt.x;
         if(uNetwork) a=.225+.018*sin(t)+.03*uTilt.x;
@@ -1203,7 +1331,7 @@
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
     const mono=layers.some(l=>l.subject);
     const custom=layers.find(l=>l.preset==="monolithe-frame");
-    const padX=Math.max(mono && eclipse ? (ecosystem ? .26 : .21) : .07,...layers.map(l=>l.bleed?.x||0));
+    const padX=Math.max(mono && eclipse ? (design>=3 ? .32 : ecosystem ? .26 : .21) : .07,...layers.map(l=>l.bleed?.x||0));
     const padY = Math.max(mono ? .225 : .07, ...layers.map(l => l.bleed?.y || 0));
     const sx=1+2*padX, sy=1+2*padY;
     const pass=(v,f)=>{
@@ -1234,6 +1362,8 @@
       console.warn("Gravures indisponibles, retour à Éclipse",e);
       return null;
     }) : null;
+    const whale=mono && design===3 ? whaleAtlas() : null;
+    const whaleTex=whale ? texture(gl,null,false) : null;
     const dusts=[];
     let seed=127;
     const random=()=> (seed=seed*16807%2147483647)/2147483647;
@@ -1369,6 +1499,12 @@
       bind(0,scene.tex);bind(1,bloom.tex);bind(2,subject?.tex||scene.tex);
       bind(3,symbols||scene.tex);
       gl.uniform1i(u.uMarks,3);
+      if(whale){
+        whale.paint(animated?t:1);
+        bind(4,whaleTex);
+        gl.texImage2D(tex2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,whale.atlas);
+        gl.uniform1i(u.uWhale,4);
+      }
       gl.uniform1i(u.uNetwork,!!symbols);
       if(symbols && study){
         placeStudy(nodes,animated?t:0);
