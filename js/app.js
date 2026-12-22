@@ -2743,7 +2743,6 @@ document.addEventListener("pointerdown", kickVideos, { capture: true });
 (function floorReflection() {
   if(new URLSearchParams(location.search).get("orbit")==="crown"){
     stage.classList.add("deep-space");
-    document.getElementById("cloudModes").hidden=false;
     document.querySelector("#sceneBox + span").textContent="🌌 Décor spatial";
     return;
   }

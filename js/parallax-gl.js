@@ -59,7 +59,6 @@
     uniform vec2 uWindow, uSize;
     uniform float uTime, uWarp, uTw, uOpacity, uDof, uShock;
     uniform bool uDepthPass, uOutside;
-    uniform int uCloud;
     in vec2 uv;
     in float depth;
     out vec4 color;
@@ -82,43 +81,6 @@
       }
       vec2 st = (p - uRect.xy) / uRect.zw;
       float bias = uDof * max(0.,abs(depth)-.1)*2.1;
-      if(uCloud>0){
-        // Même projection, déformation et profondeur que les nuages intérieurs.
-        // La bifurcation ne commence qu'au bord du calque source.
-        vec2 card=(gl_FragCoord.xy-uWindow*.5)/uSize*vec2(1.,-1.);
-        float reach=abs(card.x)-.5;
-        if(reach<-.024 || card.y>.51) discard;
-        float side=sign(card.x);
-        float x=side>0.?1.-st.x:st.x;
-        float beyond=max(-x,0.);
-        float f=smoothstep(0.,.16,beyond);
-        float curl=sin(21.*st.y+5.*beyond+2.*t+side)+.44*sin(41.*st.y-3.*t);
-        float turn=uCloud==1?.69:uCloud==2?-.76:.18;
-        float y=st.y+beyond*(turn+.108*curl+.16*sin(17.*beyond+t));
-        float drift=beyond*(.73+.19*cos(11.*st.y+t+side))+.027*f*curl;
-        float sampleX=clamp(max(x,0.)+drift,0.,.218);
-        vec2 coord=vec2(side>0.?1.-sampleX:sampleX,y);
-        vec4 bank=texture(uTex,clamp(coord,0.,1.),bias+f*.48);
-        float shape=smoothstep(.015,.23,st.y)*(1.-smoothstep(.73,.98,st.y));
-        shape*=smoothstep(.0,.09,y)*(1.-smoothstep(.84,1.,y));
-        float extent=1.-smoothstep(.035,.31,reach+.014*curl);
-        float mask=smoothstep(-.024,-.015,reach)*shape*extent;
-        // Des filaments se détachent et laissent entrevoir les étoiles.
-        float detail=texture(uTex,vec2(.13+.05*sin(y*8.+t),.43+.16*cos(x*18.+y*4.-t)),1.).g;
-        float thread=smoothstep(.035,.27,detail+.045*curl);
-        float dissolve=uCloud==3?.94:.54;
-        mask*=1.-dissolve*smoothstep(.0,.21,reach)*(1.-thread);
-        color=bank*mask;
-        color.rgb*=1.+f*(.19+.57*thread);
-        if(uCloud==3){
-          vec2 field=uv*vec2(105.,148.)+vec2(2.4*sin(t+uv.y*8.),1.8*cos(t*2.+uv.x*9.));
-          float grain=fract(sin(dot(floor(field),vec2(31.3,17.1)))*1753.);
-          float star=exp(-dot(fract(field)-.5,fract(field)-.5)*39.);
-          float dust=step(.81,grain)*star*shape*extent*f*(.4+.37*sin(53.*y+t*3.+grain*35.));
-          color+=vec4(.31,.91,.78,1.)*dust;
-        }
-        return;
-      }
       color = texture(uTex, clamp(st,0.,1.),bias) * uOpacity;
       if (uTw > 0.) {
         float h=fract(sin(dot(floor(uv*vec2(150.,209.)),vec2(127.1,311.7)))*43758.5453);
@@ -197,8 +159,6 @@
   const relay = orbitMode === "relay";
   const constellation = orbitMode === "stars";
   const crown=["crown","solstice","abyss","atlas","nova","aurora"].indexOf(orbitMode);
-  const cloudStyle=new URLSearchParams(location.search).get("clouds") || "rise";
-  const cloudMode=crown===0 ? ["rise","fall","dust"].indexOf(cloudStyle)+1 : 0;
   const study=crown>=0 ? 2 : ["moons","crown","comets","facets","iris","crystals","mirage","infinity"].indexOf(orbitMode)+1;
 
   // La nébuleuse est calculée une fois. Les trois profondeurs dérivent ensuite
@@ -567,7 +527,6 @@
     uniform vec4 uStars[6];
     const int study = ${study};
     const int crown = ${crown};
-    const bool extended = ${cloudMode ? "true" : "false"};
     const bool stellar = ${constellation ? "true" : "false"};
     const bool relay = ${relay ? "true" : "false"};
     uniform sampler2D uScene, uBloom, uSubject;
@@ -583,6 +542,57 @@
     float line(float d,float w){return 1.-smoothstep(w,w+uPixel,abs(d));}
     float gauss(float x){return exp(-x*x);}
     vec3 mint=vec3(.27,1.,.86);
+    // Relief continu sur la face éclairée de l'astre. La rotation porte
+    // sur les coordonnées de la sphère, sans couture au passage du méridien.
+    float terrainHash(vec2 q){
+      vec3 h=fract(q.xyx*vec3(.1031,.1030,.0973));
+      h+=dot(h,h.yzx+33.33);
+      return fract((h.x+h.y)*h.z);
+    }
+    float terrain(vec2 q){
+      vec2 i=floor(q), f=fract(q);
+      f=f*f*(3.-2.*f);
+      return mix(mix(terrainHash(i),terrainHash(i+vec2(1,0)),f.x),
+                 mix(terrainHash(i+vec2(0,1)),terrainHash(i+1.),f.x),f.y);
+    }
+    vec3 lunarSurface(vec2 q,float t){
+      vec3 n=vec3(q,sqrt(max(0.,1.-dot(q,q))));
+      float spin=.29*sin(t)+uTilt.x*.12;
+      vec2 uv=vec2(dot(n.xz,vec2(cos(spin),sin(spin))),n.y);
+      vec2 field=uv*5.+vec2(n.z*2.,n.z*.7);
+      float rock=0.;
+      float weight=.54;
+      for(int k=0;k<5;k++){
+        rock+=weight*terrain(field);
+        field=mat2(1.7,1.14,-1.14,1.7)*field+4.3;
+        weight*=.53;
+      }
+      vec3 sun=normalize(vec3(-.72+.24*sin(t),-.54,-.74));
+      float light=max(0.,dot(n,sun)+.15+.31*(rock-.5));
+      float crescent=light*(.085+.75*rock*rock);
+      // Franges éclairées et points isolés sur la ligne de nuit.
+      float coast=gauss((rock-.54)/.038);
+      float lights=pow(terrainHash(floor(uv*94.)),6.)*coast;
+      float terminator=gauss((dot(n,sun)+.15)/.24);
+      float rim=pow(1.-n.z,3.)*max(0.,dot(n.xy,sun.xy));
+      return vec3(.08,.81,.72)*(crescent+.24*rim+.04*rock)
+             +mint*terminator*(.42*lights+.051*coast);
+    }
+    // Les coordonnées suivent le calque du monolithe à profondeur zéro.
+    vec3 crystalLight(vec2 st,float t){
+      vec2 face=vec2((st.x-.063)/.817,st.y-(.135-.012*st.x));
+      float u=face.x, v=face.y;
+      float sweep=.5+.68*sin(t*2.)+uTilt.x*.27;
+      float reflection=u+v*1.72-sweep;
+      float glass=gauss(reflection/.135)*.09+gauss((reflection+.17)/.014)*.065;
+      float side=smoothstep(.99,1.02,u);
+      float bevel=gauss((u-.008)/.012)+.8*gauss((u-.994)/.009)+gauss(v/.003);
+      float glint=gauss((v-.26-.3*sin(t*2.+u*2.))/.06);
+      float energy=glass*(1.-side)+side*(.056+.17*glint)+bevel*(.18+.43*glint);
+      float bounds=smoothstep(-.012,.006,u)*(1.-smoothstep(1.064,1.092,u))
+                  *smoothstep(-.004,.003,v)*(1.-smoothstep(.41,.70,v));
+      return vec3(.33,1.,.88)*energy*bounds;
+    }
     // On ne conserve que le relief du signe, sans le fond de l'icône.
     float engraving(int id, vec2 v) {
       const float scale[20]=float[20](.45,.65,.59,.46,.54,.48,.44,.49,.42,.49,.69,.52,.73,.51,.47,.52,.46,.56,.45,.36);
@@ -897,21 +907,18 @@
         vec3 planet=color.rgb*smoothstep(-uPixel,uPixel,r)
                    +vec3(.002,.016,.023)*step(r,0.)
                    +corona*(rim+halo*smoothstep(-.018,.002,r));
+        if(crown==0 && r<0.) planet+=lunarSurface(sky/radius,t);
         float wick=(1.-smoothstep(.012,.015,abs(breach.x)))*step(-.32,p.y);
         vec2 st=(p/vec2(1.07,1.48683)+.5-vec2(.39564,.21875))/vec2(.22848,.53590);
         float body=texture(uSubject,clamp(st,0.,1.)).a*step(0.,st.y)*step(0.,min(st.x,1.-st.x));
         color.rgb=mix(color.rgb,planet,cover*(1.-max(wick,body)));
+        if(crown==0 && body>.01)color.rgb+=body*crystalLight(st,t);
       }
       if(uFrame && uNetwork){
         // Filet satiné stable, sans balayage ni halo extérieur.
-        float border=cover;
-        if(extended){
-          float opening=smoothstep(.09,.25,p.y)*(1.-smoothstep(.48,.64,p.y));
-          border*=1.-opening;
-        }
-        float bevel=smoothstep(-.013,-.009,d)*border;
+        float bevel=smoothstep(-.013,-.009,d)*cover;
         color.rgb=mix(color.rgb,vec3(.008,.045,.049),bevel);
-        color.rgb+=border*mint*(.23*line(d+.004,.0009)+.09*line(d+.011,.00045));
+        color.rgb+=cover*mint*(.23*line(d+.004,.0009)+.09*line(d+.011,.00045));
       } else if(uFrame && abs(d)<.055){
         // Biseau d'obsidienne, deux filets polis et des graduations gravées.
         float edge=1.-smoothstep(.013,.016,-d);
@@ -940,6 +947,13 @@
         float a=.27+.08*sin(t)+.09*uTilt.x;
         if(uNetwork) a=.225+.018*sin(t)+.03*uTilt.x;
         vec2 q=mat2(cos(a),sin(a),-sin(a),cos(a))*sky;
+        // Réfraction limitée à la face supérieure, en dessous de la mèche.
+        if(crown==0){
+          float pane=1.-smoothstep(.096,.101,abs(p.x-.003));
+          pane*=smoothstep(-.31,-.302,p.y)*(1.-smoothstep(-.21,-.16,p.y));
+          q.y+=pane*(.012+.005*uTilt.x);
+          q.x-=pane*.018;
+        }
         float opening=.19+.052*cos(t)+.04*uTilt.y;
         if(uNetwork) opening=.255+.008*cos(t)+.008*uTilt.y;
         q.y/=opening;
@@ -974,6 +988,13 @@
         else if(uNetwork) satellites(q,opening,a,orbit,t,length(sky)-radius);
       }
       if(crown==0 && p.y>.04 && p.y<.72){
+        // Éclairage rasant des volutes depuis le cœur de la candle.
+        vec2 rayToCloud=p-vec2(.009,.405);
+        float azimuth=atan(rayToCloud.x,-rayToCloud.y);
+        float streaks=terrain(vec2(azimuth*14.+sin(t),2.+.55*cos(t)));
+        float shafts=pow(streaks,3.)*smoothstep(.05,.24,abs(azimuth));
+        shafts*=smoothstep(.05,.19,p.y)*(1.-smoothstep(.33,.415,p.y));
+        color.rgb+=mint*cover*shafts*(.10+.26*min(color.g,.55));
         // Réponse locale de la brume au passage des trois étoiles filantes.
         float seconds=t*4.4563384;
         float left=gauss((seconds-11.24)/.54);
@@ -1017,6 +1038,12 @@
           power+=(line(y-crack,.0006)+line(y+crack*.7-.01,.0004))*exp(-abs(x)*31.)*(.46+hit);
         }
         color+=vec4(.55,1.,.91,1.)*power*(uNetwork && y>-.05?.38:1.);
+      }
+      if(crown==0 && abs(x)<.04 && y>-.19 && y<.39){
+        // Une étincelle remonte la mèche et s'éteint à son extrémité.
+        float phase=fract(3.*t/6.2831853+.21);
+        float spark=gauss((y-.37+.57*phase)/.059)*sin(phase*3.14159265);
+        color+=vec4(.26,1.,.86,1.)*spark*(.26*gauss(x/.017)+.43*gauss(x/.003));
       }
     }`;
   function program(gl, vs, fs) {
@@ -1126,7 +1153,7 @@
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
     const mono=layers.some(l=>l.subject);
     const custom=layers.find(l=>l.preset==="monolithe-frame");
-    const padX=Math.max(mono && cloudMode ? .35 : mono && eclipse ? (ecosystem ? .26 : .21) : .07,...layers.map(l=>l.bleed?.x||0));
+    const padX=Math.max(mono && eclipse ? (ecosystem ? .26 : .21) : .07,...layers.map(l=>l.bleed?.x||0));
     const padY = Math.max(mono ? .225 : .07, ...layers.map(l => l.bleed?.y || 0));
     const sx=1+2*padX, sy=1+2*padY;
     const pass=(v,f)=>{
@@ -1151,7 +1178,6 @@
       return {l,video,tex:texture(gl,src,!video)};
     }));
     const subject=planes.find(p=>p.l.subject);
-    const clouds=cloudMode && mono && planes.find(p=>p.l.url?.endsWith("09_nuages.webp"));
     const centers=new Float32Array(marks.length*2);
     const visibility=new Float32Array(marks.length), nodes=new Float32Array(24);
     const symbols=mono && ecosystem ? await loadMarks(gl).catch(e=>{
@@ -1212,14 +1238,14 @@
         gl.uniform1f(u.uTime,t);
         gl.uniform1i(u.uTex,0);
       }
-      function layer({l,tex,video},depthOnly=false,extension=0){
+      function layer({l,tex,video},depthOnly=false){
         const u=plan();
         common(u);
         gl.bindVertexArray(mesh.vao);
         const b=video?null:l.bleed;
         const r=b?{x:-b.x,y:-b.y,w:1+2*b.x,h:1+2*b.y}:l.rect||{x:0,y:0,w:1,h:1};
         const d=l.depth||0, d2=l.depth2??d;
-        const pad = extension ? .42 : !l.bleed && !video && (d || d2) ? .18 : 0;
+        const pad = !l.bleed && !video && (d || d2) ? .18 : 0;
         gl.uniform4f(u.uMesh,r.x-(r.x<=0?pad:0),r.y-(r.y<=0?pad:0),
           r.x+r.w+(r.x+r.w>=1?pad:0),r.y+r.h+(r.y+r.h>=1?pad:0));
         gl.uniform4f(u.uRect,r.x,r.y,r.w,r.h);
@@ -1235,7 +1261,6 @@
         const symbolLight=ecosystem ? .16 : .09 + .07 * Math.cos(4*t);
         gl.uniform1f(u.uOpacity,l.pulse ? symbolLight : l.opacity ?? 1);
         gl.uniform1i(u.uOutside,!!l.outsideOnly);
-        gl.uniform1i(u.uCloud,extension);
         gl.uniform1i(u.uDepthPass,depthOnly);
         bind(0,tex);
         if(video && !depthOnly && video.readyState>=2)gl.texImage2D(tex2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,video);
@@ -1316,7 +1341,6 @@
       gl.uniform1i(u.uAnimate,animated);
       gl.drawArrays(gl.TRIANGLES,0,3);
       gl.enable(gl.BLEND);
-      if(clouds) layer(clouds,false,cloudMode);
       for(const p of planes)if(p.l.bleed)layer(p);
       drawDust(true);
       return canvas;
