@@ -889,3 +889,26 @@ body.recording .stage-hint, body.recording .drop-overlay { display: none !import
 .card-reflection .card__texture,
 .card-reflection .card__back { display: none !important; }
 .card-reflection .card__front { clip-path: none !important; border-radius: var(--card-radius) !important; overflow: hidden; }
+
+/* La même composition 4:5 que la vidéo, avec la place pour la mèche. */
+.stage.scene:has(#card.plx-monolithe) {
+  aspect-ratio: 4 / 5;
+  max-width: calc((100svh - 48px) * .8);
+  background-image: linear-gradient(#0005096b, #0005096b), url("../img/scene/holo-space.png");
+}
+.stage.scene #card.plx-monolithe { left: 18.25%; top: 15.6%; }
+.stage.scene:has(#card.plx-monolithe)::after {
+  top: 86.8%;
+  height: 6%;
+  left: 6%;
+  right: 6%;
+  background: radial-gradient(ellipse, #1df4da54, transparent 70%);
+}
+.card-reflection:has(.plx-monolithe) { filter: blur(3px); }
+.god-demo header, .god-demo .block:has(.slots) { display: none; }
+.god-demo .stage { position: sticky; top: 20px; }
+@media (max-width: 800px) {
+  main:has(#card.plx-monolithe) { padding: 10px; }
+  .stage.scene:has(#card.plx-monolithe) { position: relative; top: 0; order: -1; flex-basis: 100%; }
+  body:has(#card.plx-monolithe) header { display: none; }
+}

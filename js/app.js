@@ -378,7 +378,7 @@ function fitCard() {
   const availH = Math.max(160, stage.clientHeight - 24);
   let w = Math.min(settings.size, availW, availH * aspect);
   /* décor galerie : la carte garde les proportions de la référence (55,9 % de la largeur de la scène) */
-  if (stage.classList.contains("scene")) w = stage.clientWidth * 0.5;
+  if (stage.classList.contains("scene")) w = stage.clientWidth * (card.classList.contains("plx-monolithe") ? .635 : .5);
   w = Math.max(160, Math.round(w));
   card.style.width = w + "px";
   card.style.setProperty("--st-fs", w / 100 + "px");
@@ -1096,14 +1096,17 @@ document.getElementById("exportBtn").addEventListener("click", async () => {
       { x: 38, y: 32, o: 1 }
     );
     await new Promise((res) => setTimeout(res, 900));
-    const html2canvas = await loadHtml2Canvas();
     const scaleSel = document.getElementById("exportScale");
     const scale = Math.max(1, Math.min(3, parseInt(scaleSel && scaleSel.value, 10) || 2));
-    const canvas = await html2canvas(card, {
-      scale,
-      backgroundColor: null,
-      logging: false,
-    });
+    let canvas;
+    if (holoPlx?.preset === "monolithe" && card.classList.contains("plx-gl")) {
+      // L'instantané utilise aussi la marge hors cadre de la mèche.
+      const renderer = await CardParallaxGL.makeRenderer(document.createElement("canvas"), holoPlx.layers, holoPlx.amount, []);
+      canvas = renderer.draw(747 * scale, 1038 * scale, 0, 0, 0, document.getElementById("animateFrame").checked);
+    } else {
+      const html2canvas = await loadHtml2Canvas();
+      canvas = await html2canvas(card, { scale, backgroundColor: null, logging: false });
+    }
     const blob = await new Promise((res) => canvas.toBlob(res, "image/png"));
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -2147,7 +2150,7 @@ card.addEventListener("dblclick", (e) => {
       document.querySelector('.tab[data-tab="card"]').click();
       setCmShape(true);
       setSlotFile("card", flat);
-      if (pack && pack.layers && pack.layers.length) {
+      if (pack?.preset || pack?.layers?.length) {
         /* Les anciens packs Monolithe n'avaient pas encore de champ preset.
            On les reconnaît par le nom de la vidéo pour éviter de rester sur
            l'ancien empilement CSS après une mise à jour du site. */
@@ -2174,8 +2177,16 @@ function setParallaxStack(layers, amount = 1, preset = null) {
   const front = document.getElementById("front");
   front.querySelectorAll(".card__stack").forEach((st) => { st.querySelectorAll("video").forEach((v) => v.pause()); st.querySelectorAll("div").forEach((d) => d._url && URL.revokeObjectURL(d._url)); st.remove(); });
   let stack;
-  card.classList.remove("plx-stack", "plx-still");
-  if (!layers || !layers.length) { holoPlx = null; card.classList.remove("plx-gl"); return; }
+  card.classList.remove("plx-stack", "plx-still", "plx-monolithe", "plx-gl");
+  if (layers?.some(l => l.preset === "monolithe")) preset = "monolithe";
+  const mono = preset === "monolithe";
+  document.getElementById("frameControl").hidden = !mono;
+  if (!mono && !layers?.length) { holoPlx = null; return; }
+  if (mono) {
+    document.getElementById("recDur").value = "14";
+    document.getElementById("recFps").value = "30";
+    document.getElementById("recQ").value = "1350";
+  }
   /* Normalise aussi les anciennes sessions enregistrées avant le correctif :
      la mèche et les autres plans de débordement restent solidaires de la vidéo
      au lieu de reprendre leur ancienne profondeur (+70). */
@@ -2188,14 +2199,23 @@ function setParallaxStack(layers, amount = 1, preset = null) {
     for (const L of normalized) if (L.bleed) L.depth = videoDepth;
     if (legacyBleed) legacyBleed.outsideOnly = true;
   }
-  holoPlx = { layers: normalized, amount };
+  holoPlx = { layers: normalized, amount, preset };
   stack = document.createElement("div");
   stack.className = "card__stack";
   const out = document.createElement("div");
   out.className = "card__stack card__stack--out";
   let cur = stack;
   for (const L of normalized) {
+    if (L.particles) continue;
     const d = document.createElement("div");
+    if (mono && L.rect) {
+      const {x,y,w,h} = L.rect;
+      Object.assign(d.style, {
+        left: x * 100 + "%", top: y * 100 + "%", width: w * 100 + "%", height: h * 100 + "%",
+        aspectRatio: "auto", borderRadius: "0", opacity: L.pulse ? .09 : 1
+      });
+      if (L.warp) d.classList.add("mist-drift");
+    }
     if (L.bleed) {
       /* pop-out : image avec marge, positionnée hors du cadre et rendue AU-DESSUS des reflets */
       /* le moteur holo force width/height 100 % sur les couches : taille et position explicites */
@@ -2252,15 +2272,16 @@ function setParallaxStack(layers, amount = 1, preset = null) {
       }
     }
     if (L.blend && L.blend !== "normal") d.style.mixBlendMode = L.blend;
-    const k = (L.depth / 100) * amount;
+    const k = ((mono ? L.depth2 : L.depth) / 100) * amount;
     d.style.setProperty("--d", k.toFixed(3));
     d.style.setProperty("--s", (L.bleed ? 1 : 1 + Math.abs(k) * 0.085).toFixed(4));
     cur.appendChild(d); /* après un pop-out, les plans suivants (textes…) restent au-dessus, comme dans le Card maker */
   }
   document.getElementById("cardImg").after(stack);
-  if (out.children.length) front.appendChild(out);
+  if (out.children.length || mono) front.appendChild(out);
   card.classList.add("plx-stack");
   card.classList.toggle("plx-monolithe", preset === "monolithe");
+  fitCard();
   /* Le moteur WebGL2 prend la main uniquement après avoir chargé tous les
      plans. Tant qu'il charge, le moteur CSS reste visible comme repli sûr. */
   window.CardParallaxGL?.mount(normalized, amount).then((ok) => {
@@ -2647,6 +2668,14 @@ async function holoSave(force) {
   await holoIdb("readwrite", (s) => s.put(st, "holoState"));
 }
 async function holoRestore() {
+  if (new URLSearchParams(location.search).has("god-candle")) {
+    document.body.classList.add("god-demo");
+    document.title = "God Candle — Card Studio";
+    setCmShape(true);
+    applyEffect("basic");
+    setParallaxStack([], 1, "monolithe");
+    return; // Une démo partagée ne remplace jamais le projet de l'utilisateur.
+  }
   const fromEd = location.hash === "#from-editor";
   const st = await holoIdb("readonly", (s) => s.get("holoState"));
   if (st) {
@@ -2665,7 +2694,7 @@ async function holoRestore() {
       el.dispatchEvent(new Event("change", { bubbles: true }));
     }
     if (!fromEd && st.plx && st.plx.layers) {
-      setParallaxStack(st.plx.layers, st.plx.amount);
+      setParallaxStack(st.plx.layers, st.plx.amount, st.plx.preset);
       const b = document.getElementById("plxStackBox");
       if (b && st.controls && st.controls.plxStackBox === false) { b.checked = false; card.classList.add("plx-still"); }
     }

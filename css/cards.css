@@ -7748,7 +7748,40 @@ Shine & Glare Effects
   opacity: .7;
   animation: plx-edge-sweep 6.4s linear infinite;
 }
-@keyframes plx-edge-sweep { to { transform: rotate(360deg); } }
+@property --sweep-angle { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@keyframes plx-edge-sweep { to { --sweep-angle: 360deg; } }
+.card.plx-stack .card__front::before {
+  background: conic-gradient(from var(--sweep-angle), transparent 72%, #bdfff6 79%, transparent 86%);
+}
+.card.plx-stack #cardImg, .card.plx-stack.plx-gl .card__front > img,
+.card.plx-monolithe.plx-gl .card__front::before,
+.card.plx-monolithe.plx-gl .card__front::after { visibility: hidden !important; }
+.card.plx-stack .card__front { isolation: isolate; transform-style: flat; opacity: 1; }
+.card.plx-stack .card__gl-stack { aspect-ratio: auto; border-radius: 0; }
+.card.plx-monolithe.plx-gl .card__front::before,
+.card.plx-monolithe.plx-gl .card__front::after,
+body:has(#animateFrame:not(:checked)) .card.plx-monolithe .card__front::before,
+body:has(#animateFrame:not(:checked)) .card.plx-monolithe .card__front::after { animation: none; }
+.card.plx-monolithe .card__front > :is(.card__shine,.card__glare,.card__glare2,.card__glitter) {
+  filter: opacity(.24);
+}
+.card.plx-monolithe:not(.plx-gl) .card__stack--out::before {
+  content: "";
+  position: absolute;
+  left: 49.5%;
+  top: -13.6%;
+  width: 2.7%;
+  height: 36.9%;
+  background: linear-gradient(90deg,#238f84,#69fff0 22%,#126963 77%,#68d2c5);
+  mask-image: linear-gradient(black 42%, #0008 79%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .card.plx-monolithe .mist-drift { animation: cloud-drift 7s ease-in-out infinite alternate; }
+  @keyframes cloud-drift { from { translate: -1% 0; } to { translate: 1% 1%; } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card.plx-stack .card__stack > div { transform: none !important; }
+}
 @keyframes plx-shockwave {
   0% { opacity: .48; box-shadow: inset 0 0 5px rgba(92, 255, 224, .2), 0 0 5px rgba(92, 255, 224, .15); }
   38% { opacity: 1; box-shadow: inset 0 0 20px rgba(92, 255, 224, .72), 0 0 28px rgba(92, 255, 224, .58); }

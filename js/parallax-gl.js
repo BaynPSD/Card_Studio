@@ -9,8 +9,6 @@
      maximale. Cette amplitude rend le décalage visible sans sortir de la
      marge de 7 % autour de la carte. */
   const DEPTH_SCALE = 0.9;
-  const MARGIN = 0.07;
-  const MAX_DPR = 2;
   const reduced = () => !!window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const m4 = {
@@ -23,9 +21,6 @@
       return o;
     },
     translate(x, y, z) { const o = m4.identity(); o[12] = x; o[13] = y; o[14] = z; return o; },
-    rotateX(a) { const c = Math.cos(a), s = Math.sin(a), o = m4.identity(); o[5] = c; o[6] = s; o[9] = -s; o[10] = c; return o; },
-    rotateY(a) { const c = Math.cos(a), s = Math.sin(a), o = m4.identity(); o[0] = c; o[2] = -s; o[8] = s; o[10] = c; return o; },
-    rotateZ(a) { const c = Math.cos(a), s = Math.sin(a), o = m4.identity(); o[0] = c; o[1] = s; o[4] = -s; o[5] = c; return o; },
     frustum(l, r, b, t, n, f) {
       const o = new Array(16).fill(0);
       o[0] = 2 * n / (r - l); o[5] = 2 * n / (t - b);
@@ -35,96 +30,208 @@
     },
   };
 
-  const shaders = {
-    vertex: `#version 300 es
-      in vec2 aPos;
-      uniform mat4 uMvp;
-      uniform float uDepth, uDepth2, uCardAspect, uDistance;
-      uniform vec4 uMesh;
-      uniform vec2 uGrad;
-      uniform float uBleedX, uBleedY, uIsBleed;
-      out vec2 vUv;
-      out vec2 vCard;
-      out float vZ;
-      void main() {
-        vec2 meshCard = mix(uMesh.xy, uMesh.zw, aPos);
-        float row = smoothstep(uGrad.x, max(uGrad.y, uGrad.x + 0.001), meshCard.y);
-        float z = mix(uDepth, uDepth2, row);
-        float scale = (uDistance - z) / uDistance;
-        vec2 card = meshCard;
-        vec2 uv = uIsBleed > 0.5 ? aPos : meshCard;
-        if (uIsBleed > 0.5) {
-          card = vec2(uv.x * (1.0 + 2.0 * uBleedX) - uBleedX,
-                      uv.y * (1.0 + 2.0 * uBleedY) - uBleedY);
-        }
-        vec3 p = vec3((card.x - 0.5) * scale,
-                      (0.5 - card.y) * uCardAspect * scale, z);
-        vUv = uv;
-        vCard = card;
-        vZ = z;
-        gl_Position = uMvp * vec4(p, 1.0);
-      }`,
-    fragment: `#version 300 es
-      precision highp float;
-      uniform sampler2D uTex;
-      uniform vec4 uRect;
-      uniform float uOpacity, uBias, uMask, uOutsideOnly, uAdditive;
-      uniform float uTime, uWarp, uTw, uPulse;
-      uniform float uRadiusX, uRadiusY;
-      in vec2 vUv;
-      in vec2 vCard;
-      out vec4 outColor;
-      float roundedBox(vec2 p, vec2 b, vec2 r) {
-        vec2 q = abs(p - 0.5) - (b * 0.5 - r);
-        return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - min(r.x, r.y);
+  // Le rotateur du studio incline toute la fenêtre. La caméra ne déplace
+  // que son contenu, dans le repère du cadre. Unité = largeur de carte.
+  const D = 2.6, ZOOM = 1.07;
+  const place = `
+    uniform mat4 uMvp;
+    uniform float uZoom;
+    vec4 place(vec2 card, float z) {
+      vec2 xy = (card - .5) * vec2(1., -${CARD_ASPECT}) * uZoom;
+      return uMvp * vec4(xy * (1. - z / 2.6), z, 1.);
+    }`;
+  const vertex = `#version 300 es
+    layout(location=0) in vec2 aPos;
+    ${place}
+    uniform vec4 uMesh;
+    uniform vec2 uDepth, uGrad;
+    out vec2 uv;
+    out float depth;
+    void main() {
+      uv = mix(uMesh.xy, uMesh.zw, aPos);
+      depth = mix(uDepth.x, uDepth.y, smoothstep(uGrad.x,uGrad.y,uv.y));
+      gl_Position = place(uv, depth);
+    }`;
+  const fragment = `#version 300 es
+    precision highp float;
+    uniform sampler2D uTex;
+    uniform vec4 uRect;
+    uniform vec2 uWindow, uSize;
+    uniform float uTime, uWarp, uTw, uOpacity, uDof, uShock;
+    uniform bool uDepthPass, uOutside;
+    in vec2 uv;
+    in float depth;
+    out vec4 color;
+    void main() {
+      vec2 screen = abs(gl_FragCoord.xy - uWindow*.5) / (.5*uSize);
+      if (uOutside && max(screen.x, screen.y) <= 1.) discard;
+      vec2 p = uv;
+      float t = uTime;
+      if (uWarp > 0.) {
+        // Advection lente : une dérive d'ensemble et deux courants locaux.
+        vec2 flow = vec2(sin(p.y*13.+t+1.6*sin(p.x*7.-t)),
+                         .6*sin(p.x*11.-t+1.4*cos(p.y*6.+t)));
+        p += uWarp * (flow + vec2(1.2*sin(t+p.y*4.), .32*cos(t*2.+p.x*5.)));
       }
-      void main() {
-        if (uMask > 0.5) {
-          if (roundedBox(vCard, vec2(1.0), vec2(uRadiusX, uRadiusY)) > 0.0) discard;
-        }
-        if (uOutsideOnly > 0.5 && vCard.x >= 0.0 && vCard.x <= 1.0 && vCard.y >= 0.0 && vCard.y <= 1.0) discard;
-        vec2 uv = vUv;
-        if (uWarp > 0.0) {
-          uv.x += uWarp * sin(uv.y * 13.0 + uTime * 0.45 + sin(uv.x * 7.0 - uTime * 0.31) * 1.6);
-          uv.y += uWarp * 0.6 * sin(uv.x * 11.0 - uTime * 0.38 + cos(uv.y * 6.0 + uTime * 0.23) * 1.4);
-        }
-        vec2 texUv = (uv - uRect.xy) / max(uRect.zw - uRect.xy, vec2(0.0001));
-        vec4 c = texture(uTex, clamp(texUv, 0.0, 1.0), uBias);
-        if (uTw > 0.0) {
-          float h = fract(sin(dot(floor(vUv * vec2(150.0, 209.0)), vec2(127.1, 311.7))) * 43758.5453);
-          float f = 0.3 + 0.7 * (0.5 + 0.5 * sin(uTime * (1.1 + h * 3.6) + h * 60.0));
-          c *= mix(1.0, f, uTw * step(0.3, h));
-        }
-        c *= 1.0 + uPulse * (0.5 + 0.5 * sin(uTime * 1.6));
-        if (c.a < 0.5) discard;
-        c.a *= uOpacity;
-        outColor = c;
-      }`,
-    particleVertex: `#version 300 es
-      precision highp float;
-      in vec3 aParticle;
-      uniform mat4 uMvp;
-      uniform float uTime, uCardAspect;
-      out float vAlpha;
-      void main() {
-        vec3 p = aParticle;
-        p.xy += vec2(sin(uTime * 0.00055 + p.z * 9.0), cos(uTime * 0.00042 + p.x * 11.0)) * 0.004;
-        p.y *= uCardAspect;
-        gl_Position = uMvp * vec4(p, 1.0);
-        gl_PointSize = 1.5 + 2.4 * fract(p.z * 17.0);
-        vAlpha = 0.25 + 0.45 * fract(p.x * 31.0 + p.y * 17.0);
-      }`,
-    particleFragment: `#version 300 es
-      precision mediump float;
-      in float vAlpha;
-      out vec4 outColor;
-      void main() {
-        vec2 p = gl_PointCoord - 0.5;
-        float a = smoothstep(0.5, 0.05, length(p)) * vAlpha;
-        outColor = vec4(0.25, 1.0, 0.86, a);
-      }`,
-  };
+      if (uShock > 0.) {
+        vec2 v = (p - vec2(.509, .03271))*vec2(1.,1.3896);
+        float age = mod(t,3.14159265);
+        float ring = (length(v) - age*1.35)/.032;
+        p -= v / max(.001,length(v)) * .012 * exp(-ring*ring-age*3.) * uShock;
+      }
+      vec2 st = (p - uRect.xy) / uRect.zw;
+      float bias = uDof * max(0.,abs(depth)-.1)*2.1;
+      color = texture(uTex, clamp(st,0.,1.),bias) * uOpacity;
+      if (uTw > 0.) {
+        float h=fract(sin(dot(floor(uv*vec2(150.,209.)),vec2(127.1,311.7)))*43758.5453);
+        color *= 1.-uTw*(.5+.5*sin(t*(3.+floor(h*7.))+h*60.));
+      }
+      if (uDepthPass && color.a < .5) discard;
+    }`;
+  const dustVertex = `#version 300 es
+    ${place}
+    layout(location=0) in vec4 center;
+    layout(location=1) in vec4 atlas;
+    layout(location=2) in vec3 seed;
+    layout(location=3) in vec2 corner;
+    uniform float uTime, uScale, uWidth;
+    uniform bool uSprites, uOuter;
+    out vec2 st;
+    out float brightness;
+    void main(){
+      vec2 q=corner;
+      float t=uTime, a=seed.y*42., b=seed.z*33.;
+      vec2 drift=vec2(sin(t+a)+.5*sin(2.*t+b),cos(t+b)+.5*cos(2.*t+a));
+      vec2 uv=center.xy + drift * (.004 + .006*seed.y) * vec2(1.,.72);
+      if(uOuter) {
+        uv.x = center.x < .5 ? -.023*seed.z : 1.+.023*seed.z;
+        uv.x += drift.x*.016;
+      }
+      float angle=.32*sin(t+a);
+      vec2 size=center.zw*vec2(1.,1.3896);
+      if(uSprites) uv+=mat2(cos(angle),sin(angle),-sin(angle),cos(angle))*((q-.5)*size)*vec2(1.,.72);
+      gl_Position=place(uv,seed.x*uScale);
+      gl_PointSize=clamp(center.z*uWidth,1.3,9.);
+      st=mix(atlas.xy,atlas.zw,q);
+      brightness=.77+.23*sin(t*(2.+floor(seed.z*4.))+a);
+    }`;
+  const dustFragment = `#version 300 es
+    precision highp float;
+    uniform sampler2D uTex;
+    uniform bool uSprites;
+    uniform float uOpacity;
+    in vec2 st;
+    in float brightness;
+    out vec4 color;
+    void main(){
+      if(uSprites) color=texture(uTex,st);
+      else {
+        vec2 d=gl_PointCoord-.5;
+        color=vec4(.45,1.,.91,1.)*exp(-dot(d,d)*19.);
+      }
+      color*=brightness*uOpacity;
+    }`;
+  const fullscreen = `#version 300 es
+    out vec2 uv;
+    void main(){
+      uv=vec2((gl_VertexID << 1)&2,gl_VertexID&2);
+      gl_Position=vec4(uv*2.-1.,0.,1.);
+    }`;
+  const blur = `#version 300 es
+    precision highp float;
+    uniform sampler2D uTex;
+    uniform vec2 uStep;
+    uniform bool uExtract;
+    in vec2 uv;
+    out vec4 color;
+    void main(){
+      vec3 sum=vec3(0.);
+      for(int i=-3;i<=3;i++){
+        vec3 c=texture(uTex,uv+float(i)*uStep).rgb;
+        float l=max(c.r,max(c.g,c.b));
+        if(uExtract)c*=max(l-.8,0.)/max(l,.001);
+        sum+=c*exp(-float(i*i)*.24);
+      }
+      color=vec4(sum*.28,1.);
+    }`;
+  const composite = `#version 300 es
+    precision highp float;
+    uniform sampler2D uScene, uBloom, uSubject;
+    uniform vec2 uSpan, uTilt;
+    uniform float uTime, uPixel;
+    uniform bool uMono, uFrame, uAnimate;
+    in vec2 uv;
+    out vec4 color;
+    float box(vec2 p) {
+      vec2 q=abs(p)-vec2(.433,.62778);
+      return length(max(q,0.))+min(max(q.x,q.y),0.)-.067;
+    }
+    float line(float d,float w){return 1.-smoothstep(w,w+uPixel,abs(d));}
+    float gauss(float x){return exp(-x*x);}
+    vec3 mint=vec3(.27,1.,.86);
+    void main() {
+      // Intersection du rayon avec z=0 dans la projection hors axe.
+      vec2 p=(uv-.5)*vec2(1.,-1.)*uSpan;
+      float d=box(p);
+      float cover=1.-smoothstep(-uPixel*.6,uPixel*.6,d);
+      color=texture(uScene,uv);
+      color.rgb+=texture(uBloom,uv).rgb*.55;
+      color*=cover;
+      if(!uMono)return;
 
+      float t=uAnimate?uTime:1.;
+      float pulse=.5+.5*cos(t*4.);
+      float age=mod(t,3.14159265);
+      float hit=uAnimate?exp(-age*6.)+exp((age-3.14159265)*20.):0.;
+      float tilt=dot(uTilt,vec2(.47,.22));
+      float sheen=gauss((p.x+.38*p.y-tilt)*6.);
+      color.rgb+=cover*(vec3(.014,.028,.034)*sheen);
+      vec2 breach=p-vec2(.009306,-.69478);
+      if(uFrame && abs(d)<.055){
+        // Biseau d'obsidienne, deux filets polis et des graduations gravées.
+        float edge=1.-smoothstep(.013,.016,-d);
+        float arc=atan(abs(p.x),-p.y);
+        float spec=pow(.5+.5*cos(arc*5.7+tilt*7.+p.x*3.),5.);
+        float sweep=uAnimate?gauss((arc-age*5.85)*7.)*smoothstep(0.,.04,age):0.;
+        // Tranche teintée visible du côté opposé au mouvement.
+        float side=box(p-uTilt*vec2(.005,-.004));
+        float wall=(1.-cover)*(1.-smoothstep(0.,uPixel,side));
+        vec3 metal=mix(vec3(.12,.84,1.),vec3(.34,1.,.71),.5+.5*sin(arc*2.+tilt*5.));
+        color+=wall*vec4(metal*(.13+.34*spec+.35*line(side,.0006)),1.);
+        float light=.25+.18*pulse+.65*spec+sweep;
+        color.rgb=mix(color.rgb,vec3(.005,.028,.034)+metal*(.035+spec*.18),edge*cover);
+        float rails=.6*line(d+.002,.001)+line(d+.011,.0012)+.18*line(d+.017,.0004);
+        float mark=abs(abs(p.y)-.356);
+        float tick=line(mark-.011,.002)*line(d+.006,.003);
+        tick+=line(abs(p.y)-.356,.0017)*line(d+.006,.003);
+        float slash=p.x-.29*sign(p.y)+.78*(d+.006);
+        float studs=(line(abs(slash)-.006,.002)+line(slash,.001))*line(d+.006,.0035);
+        studs+=gauss((p.x+.30*sign(p.y))/.003)*line(d+.006,.002);
+        color.rgb+=cover*(metal*light*rails+(.53+.45*sin(t*3.+arc*4.))*mint*(tick+studs));
+        float glow=gauss((d+.010+tilt*.003)/.013)*(.04+.12*spec+.32*sweep);
+        color+=vec4(metal,1.)*glow;
+      }
+      // La mèche prolonge exactement la bande de matière du sujet à z=0.
+      vec2 art=p/vec2(1.07,1.48683)+.5;
+      float x=breach.x, y=breach.y;
+      if(abs(x)<.016 && art.y<.234 && y>-.19){
+        float band=1.-abs(fract(art.y*16.)*2.-1.);
+        float v=mix(1135.,1320.,band)/4736.;
+        vec4 wick=texture(uSubject,(vec2(art.x,v)-vec2(.39564,.21875))/vec2(.22848,.53590));
+        wick.rgb+=mint*wick.a*(1.-smoothstep(-.19,.25,y))*.72;
+        color=wick+color*(1.-wick.a);
+      }
+      if(y<.08){
+        float beam=gauss(x/.0024)*.83+gauss(x/.015)*.16;
+        float flare=gauss(y/.0025)*exp(-abs(x)*12.)+gauss(x/.022)*gauss(y/.018)*.55;
+        float power=flare*(.64+.26*pulse+hit)+beam*(1.-smoothstep(.18,.307,-y))*step(y,-.187);
+        if(uFrame && abs(x)<.095 && y>-.01){
+          float crack=abs(x)*(.21+.08*sign(x))+.0025*sin(290.*x)+.002*sin(94.*x);
+          power+=(line(y-crack,.0006)+line(y+crack*.7-.01,.0004))*exp(-abs(x)*31.)*(.46+hit);
+        }
+        color+=vec4(.55,1.,.91,1.)*power;
+      }
+    }`;
   function program(gl, vs, fs) {
     const compile = (type, src) => {
       const s = gl.createShader(type);
@@ -151,7 +258,7 @@
     const rows = 64, verts = [];
     for (let y = 0; y <= rows; y++) { const v = y / rows; verts.push(0, v, 1, v); }
     const idx = [];
-    for (let y = 0; y < rows; y++) { const a = y * 4, b = a + 4; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+    for (let y = 0; y < rows; y++) { const a = y * 2, b = a + 2; idx.push(a, b, a + 1, a + 1, b, b + 1); }
     const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
     const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW);
     const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(idx), gl.STATIC_DRAW);
@@ -161,34 +268,12 @@
   async function imageSource(blob) {
     if (typeof ImageBitmap !== "undefined" && blob instanceof ImageBitmap) return blob;
     if (typeof blob === "string") blob = await fetch(new URL(blob, location.href)).then((r) => { if (!r.ok) throw Error(`Asset ${r.status}`); return r.blob(); });
-    if (window.createImageBitmap) return createImageBitmap(blob);
+    if (window.createImageBitmap) return createImageBitmap(blob, {premultiplyAlpha:"premultiply"});
     return new Promise((resolve, reject) => { const im = new Image(); im.onload = () => resolve(im); im.onerror = reject; im.src = URL.createObjectURL(blob); });
   }
 
-  function makeParticles(count, atlasData) {
-    const source = Array.isArray(atlasData) && atlasData.length ? atlasData : null;
-    const n = source ? Math.min(source.length, count || source.length) : Math.max(80, count || 700);
-    const a = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) {
-      if (source) {
-        const p = source[i];
-        /* particules.json est en coordonnées carte (origine haut-gauche).
-           On conserve leurs positions et leurs profondeurs au lieu de
-           recréer une poussière aléatoire qui ne correspond pas à l'illustration. */
-        a[i * 3] = p[0] - 0.5;
-        a[i * 3 + 1] = 0.5 - p[1];
-        a[i * 3 + 2] = Math.max(-DEPTH_SCALE, Math.min(DEPTH_SCALE, (p[8] - 0.5) * DEPTH_SCALE));
-      } else {
-        a[i * 3] = Math.random() - 0.5;
-        a[i * 3 + 1] = Math.random() - 0.5;
-        a[i * 3 + 2] = ((Math.random() * 2) - 1) * DEPTH_SCALE;
-      }
-    }
-    return a;
-  }
-
   const MONOLITHE_PLANES = [
-    ["01_fond.webp", [0, 0, 1, 1], -50, -40, 0, 1, 1],
+    ["01_fond.webp", [0, 0, 1, 1], -50, -40, .5068, 1],
     ["02_nebuleuse.webp", [0, 0, 1, 0.58383], -42, -42, 0, 1, 1],
     ["03_etoiles_loin.webp", [0, 0, 1, 0.48057], -36, -36, 0, 1, 0.8],
     ["04_etoiles_proches.webp", [0.01061, 0, 1, 0.48079], -25, -25, 0, 1, 0.9],
@@ -196,159 +281,294 @@
     ["06_monolithe.webp", [0.39564, 0.21875, 0.62412, 0.75465], 0, 0, 0, 1, 1],
     ["07_lueur_symbole.webp", [0.37117, 0.34333, 0.65419, 0.52238], 0, 0, 0, 1, 1, "screen"],
     ["08_brume.webp", [0.21226, 0.5209, 0.8066, 0.91892], 6, 16, 0.549, 0.7812, 0.92],
-    ["09_nuages.webp", [0, 0.51605, 1, 1], 16, 55, 0.5173, 1, 0.94],
-    ["particules_atlas.webp", [0, 0.39548, 1, 1], 8, 60, 0.4012, 1, 0.55],
+    ["09_nuages.webp", [0, 0.51605, 1, 1], 26, 58, 0.5173, .95],
   ];
-  function makePresetLayers(name, sourceLayers) {
-    if (name !== "monolithe") return sourceLayers.map((L) => ({ ...L }));
-    const frame = sourceLayers.find((L) => L.roles?.includes("frame"));
-    const pop = sourceLayers.find((L) => L.outsideOnly || (L.bleed && L.names?.some((n) => /m[eè]che|pop.?out/i.test(n))));
-    const planes = MONOLITHE_PLANES.map(([file, rect, depth, depth2, grad0, grad1, opacity, blend]) => file === "particules_atlas.webp"
-      ? { particles: true, depth, depth2, opacity, count: 2075, particleDataUrl: "img/monolithe/particules.json", preset: "monolithe-particles" }
-      : (() => {
-        const r = { x: rect[0], y: rect[1], w: rect[2] - rect[0], h: rect[3] - rect[1] };
-        const warp = file === "09_nuages.webp" ? 0.012 : file === "08_brume.webp" ? 0.009 : file === "05_halo.webp" ? 0.004 : 0;
-        const tw = file === "03_etoiles_loin.webp" ? 0.55 : file === "04_etoiles_proches.webp" ? 0.42 : 0;
-        const pulse = file === "07_lueur_symbole.webp" ? 0.18 : 0;
-        return { url: `img/monolithe/${file}`, rect: r, mesh: r, texRect: r, depth, depth2, opacity, blend: blend || "normal", preset: "monolithe", grad: [grad0, grad1], warp, tw, pulse };
-      })());
-    const out = [...planes];
-    if (frame) out.push({ ...frame, depth: 0, depth2: 0, bleed: null, preset: "monolithe-frame" });
-    if (pop) out.push({ ...pop, depth: 0, depth2: 0, preset: "monolithe-pop" });
-    return out;
+  function makePresetLayers(name, source) {
+    if (name !== "monolithe") return source.map(l => ({...l}));
+    const frame = source.find(l => l.preset === "monolithe-frame" || l.roles?.includes("frame"));
+    const planes = MONOLITHE_PLANES.map(([file, rect, depth, depth2, start, end], i) => ({
+      url: "img/monolithe/" + file, preset: name, depth, depth2,
+      rect: {x: rect[0], y: rect[1], w: rect[2]-rect[0], h: rect[3]-rect[1]},
+      grad: [start,end], warp: [0,.001,0,0,.0012,0,0,.012,.011][i],
+      tw: [0,0,.60,.45][i], pulse: i === 6, subject: i === 5,
+      blend: i === 6 ? "plus-lighter" : "normal", dof: ![2,3,5,6].includes(i)
+    }));
+    planes.push({particles:true, preset:"monolithe-particles", opacity:1});
+    if (frame) planes.push({...frame, depth:0,depth2:0,preset:"monolithe-frame"});
+    return planes;
   }
 
-  let mounted = null;
-  async function mount(layers, amount) {
-    unmount();
-    if (reduced() || !layers || !layers.length) return false;
-    const front = document.getElementById("front");
-    if (!front) return false;
-    const canvas = document.createElement("canvas");
-    canvas.className = "card__gl-stack";
-    canvas.setAttribute("aria-hidden", "true");
-    const gl = canvas.getContext("webgl2", { alpha: true, antialias: true, premultipliedAlpha: true });
-    if (!gl) return false;
-    const card = document.querySelector(".card");
-    const maxBleedX = Math.max(MARGIN, ...layers.map((l) => l.bleed?.x || 0));
-    const maxBleedY = Math.max(MARGIN, ...layers.map((l) => l.bleed?.y || 0));
-    canvas.style.left = `${-maxBleedX * 100}%`;
-    canvas.style.top = `${-maxBleedY * 100}%`;
-    canvas.style.width = `${(1 + 2 * maxBleedX) * 100}%`;
-    canvas.style.height = `${(1 + 2 * maxBleedY) * 100}%`;
-    front.appendChild(canvas);
-    try {
-      const lp = program(gl, shaders.vertex, shaders.fragment);
-      const pp = program(gl, shaders.particleVertex, shaders.particleFragment);
-      const lu = uniformMap(gl, lp), pu = uniformMap(gl, pp), mesh = makeMesh(gl);
-      const loc = gl.getAttribLocation(lp, "aPos");
-      gl.bindVertexArray(mesh.vao); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-      const ploc = gl.getAttribLocation(pp, "aParticle");
-      const particleLayers = layers.filter((l) => l.particles || l.type === "particles");
-      const particleData = new Map();
-      await Promise.all(particleLayers.map(async (L) => {
-        if (!L.particleDataUrl) return;
-        try {
-          const response = await fetch(new URL(L.particleDataUrl, location.href));
-          if (response.ok) particleData.set(L, await response.json());
-        } catch (e) { /* les particules générées restent un repli sûr */ }
-      }));
-      const particles = particleLayers.map((l) => ({ l, data: makeParticles(l.count || l.particleCount, particleData.get(l)) }));
-      const pb = gl.createBuffer();
-      const prepared = [];
-      for (const L of layers) {
-        if (L.particles || L.type === "particles") continue;
-        if (!L.blob && !L.video && !L.url) continue;
-        const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        let source = null, video = null;
-        if (L.video) {
-          video = document.createElement("video"); video.muted = true; video.loop = L.loop !== false; video.playsInline = true; video.autoplay = true;
-          video.src = URL.createObjectURL(L.video); await new Promise((resolve) => { video.addEventListener("loadeddata", resolve, { once: true }); video.addEventListener("error", resolve, { once: true }); video.load(); });
-          video.playbackRate = L.speed || 1; video.play().catch(() => {}); source = video;
-        } else source = await imageSource(L.blob || L.url);
-        if (!source) continue;
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source); gl.generateMipmap(gl.TEXTURE_2D);
-        prepared.push({ L, tex, source, video });
+  function texture(gl, source, mip = true) {
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    for (const k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE);
+    if(source) {
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,source);
+      if(mip) gl.generateMipmap(gl.TEXTURE_2D);
+      source.close?.();
+    }
+    return tex;
+  }
+
+  // Les attributs des particules restent sur le GPU pendant toute la boucle.
+  function dustBuffer(gl, data, sprites, opacity, outer=false) {
+    const vao=gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const buffer=gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data.flat()),gl.STATIC_DRAW);
+    for(const [index,size,offset] of [[0,4,0],[1,4,4],[2,3,8]]){
+      gl.enableVertexAttribArray(index);
+      gl.vertexAttribPointer(index,size,gl.FLOAT,false,44,offset*4);
+      gl.vertexAttribDivisor(index,sprites?1:0);
+    }
+    if(sprites){
+      gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([0,0,1,0,0,1,1,1]),gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(3);
+      gl.vertexAttribPointer(3,2,gl.FLOAT,false,0,0);
+    }
+    return {vao,count:data.length,sprites,opacity,outer};
+  }
+
+  async function makeRenderer(canvas, layers, amount, videos) {
+    const gl=canvas.getContext("webgl2",{alpha:true,antialias:false,premultipliedAlpha:true});
+    if(!gl) return null;
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
+    const mono=layers.some(l=>l.subject);
+    const custom=layers.find(l=>l.preset==="monolithe-frame");
+    const padX=Math.max(.07,...layers.map(l=>l.bleed?.x||0));
+    const padY = Math.max(mono ? .225 : .07, ...layers.map(l => l.bleed?.y || 0));
+    const sx=1+2*padX, sy=1+2*padY;
+    const pass=(v,f)=>{
+      const p=program(gl,v,f), u=uniformMap(gl,p);
+      return ()=>{gl.useProgram(p);return u;};
+    };
+    const plan=pass(vertex,fragment), dust=pass(dustVertex,dustFragment);
+    const filter=pass(fullscreen,blur), finish=pass(fullscreen,composite);
+    const vao=gl.createVertexArray(), mesh=makeMesh(gl);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+    const tex2D=gl.TEXTURE_2D;
+    const bind=(unit,tex)=>{gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(tex2D,tex);};
+    let vi=0;
+    const planes=await Promise.all(layers.filter(l=>!l.particles && (l.url||l.blob||l.video)).map(async l=>{
+      const video=l.video?videos[vi++]:null;
+      const src=video||await imageSource(l.blob||l.url);
+      if(video && video.readyState<2)await new Promise((ok,fail)=>{
+        video.addEventListener("loadeddata",ok,{once:true});
+        video.addEventListener("error",fail,{once:true});
+      });
+      return {l,video,tex:texture(gl,src,!video)};
+    }));
+    const subject=planes.find(p=>p.l.subject);
+    const dusts=[];
+    let seed=127;
+    const random=()=> (seed=seed*16807%2147483647)/2147483647;
+    let atlas=null;
+    if(mono){
+      const [rows,img]=await Promise.all([fetch("img/monolithe/particules.json").then(r=>r.json()), imageSource("img/monolithe/particules_atlas.webp")]);
+      atlas=texture(gl,img);
+      gl.texParameteri(tex2D,gl.TEXTURE_MAX_LEVEL,2);
+      rows.forEach(p=>p[8]-=.5);
+      dusts.push(dustBuffer(gl,rows,true,1));
+      dusts.push(dustBuffer(gl,rows.filter((p,i)=>i%20===0),true,.8,true));
+    }
+    for(const l of layers.filter(l=>l.particles)){
+      const rows=Array.from({length:mono?650:l.count||700},()=>{
+        const x=random(),y=random(),a=random(),b=random();
+        const depth=mono?a*1.1-.48:((l.depth||0)*(1-a)+(l.depth2??l.depth??0)*a)/100;
+        return [x,y,.002+.005*b,0,0,0,0,0,depth,a,b];
+      });
+      dusts.push(dustBuffer(gl, rows, false, mono ? .38 : l.opacity ?? .55));
+    }
+
+    const depth=gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER,depth);
+    function target(withDepth){
+      const tex=texture(gl,null,false), fbo=gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,tex2D,tex,0);
+      if(withDepth)gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth);
+      return {tex,fbo};
+    }
+    const scene=target(true), horizontal=target(false), bloom=target(false);
+    function size(rt,w,h){
+      bind(0,rt.tex);
+      gl.texImage2D(tex2D,0,gl.RGBA8,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+    }
+    let width=0,height=0;
+    function draw(w,h,x,y,t,animated=true){
+      const W=Math.round(w*sx),H=Math.round(h*sy),bw=Math.max(1,W>>2),bh=Math.max(1,H>>2);
+      if(width!==W||height!==H){
+        canvas.width=width=W;canvas.height=height=H;
+        gl.bindRenderbuffer(gl.RENDERBUFFER,depth);
+        gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,W,H);
+        size(scene,W,H);size(horizontal,bw,bh);size(bloom,bw,bh);
       }
-      if (!prepared.length && !particles.length) { canvas.remove(); return false; }
-      const state = { canvas, gl, lp, pp, lu, pu, mesh, prepared, particles, pb, front, card, amount: amount ?? 1, maxBleedX, maxBleedY, targetX: 0, targetY: 0, x: 0, y: 0, last: performance.now(), lastFps: performance.now(), frames: 0, scale: 1, raf: 0, dead: false };
-      mounted = state;
-      if (layers.some((L) => L.preset === "monolithe" || L.preset === "monolithe-frame")) {
-        const shock = () => {
-          if (state.dead) return;
-          front.classList.remove("plx-shock");
-          void front.offsetWidth;
-          front.classList.add("plx-shock");
-          setTimeout(() => front.classList.remove("plx-shock"), 1200);
-        };
-        state.shockTimer = setInterval(shock, 7000);
-        setTimeout(shock, 1400);
+      const cx=x*.31,cy=-y*.235,hw=sx*.5,hh=sy*CARD_ASPECT*.5,n=.05;
+      const proj=m4.frustum((-hw-cx)*n/D,(hw-cx)*n/D,(-hh-cy)*n/D,(hh-cy)*n/D,n,30);
+      const mvp=m4.mul(proj,m4.translate(-cx,-cy,-D));
+      const scale=DEPTH_SCALE*amount, zoom=mono?ZOOM:1;
+      function common(u){
+        gl.uniformMatrix4fv(u.uMvp,false,mvp);
+        gl.uniform1f(u.uZoom,zoom);
+        gl.uniform1f(u.uTime,t);
+        gl.uniform1i(u.uTex,0);
       }
-      /* .card__front est volontairement pointer-events:none dans le moteur
-         holo. Écouter le rotator est indispensable pour que la caméra WebGL
-         suive réellement la souris/tactile. */
-      const inputTarget = document.getElementById("rotator") || front;
-      const move = (e) => { const r = inputTarget.getBoundingClientRect(); state.targetX = ((e.clientX - r.left) / r.width - 0.5) * 0.22; state.targetY = ((e.clientY - r.top) / r.height - 0.5) * 0.22; };
-      const leave = () => { state.targetX = 0; state.targetY = 0; };
-      const orient = (e) => { if (typeof e.gamma === "number") { state.targetX = Math.max(-0.22, Math.min(0.22, e.gamma / 36)); state.targetY = Math.max(-0.22, Math.min(0.22, (e.beta || 0) / 45)); } };
-      const enableGyro = async () => {
-        try {
-          if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") await DeviceOrientationEvent.requestPermission();
-          window.addEventListener("deviceorientation", orient, { passive: true });
-          state.gyro = true;
-        } catch (e) { /* permission refusée : la souris reste active */ }
-      };
-      inputTarget.addEventListener("pointermove", move); inputTarget.addEventListener("pointerleave", leave);
-      inputTarget.addEventListener("pointerdown", enableGyro, { once: true });
-      state.cleanup = () => { inputTarget.removeEventListener("pointermove", move); inputTarget.removeEventListener("pointerleave", leave); inputTarget.removeEventListener("pointerdown", enableGyro); if (state.gyro) window.removeEventListener("deviceorientation", orient); if (state.shockTimer) clearInterval(state.shockTimer); front.classList.remove("plx-shock"); prepared.forEach((p) => { if (p.video) { p.video.pause(); URL.revokeObjectURL(p.video.src); } gl.deleteTexture(p.tex); }); canvas.remove(); };
-      const render = (now) => {
-        if (state.dead) return;
-        const dt = Math.min(0.05, Math.max(0.001, (now - state.last) / 1000)); state.last = now;
-        const idle = Math.abs(state.targetX) + Math.abs(state.targetY) < 0.002;
-        const orbit = idle ? Math.sin(now * 0.00022) * 0.035 : 0;
-        const tx = state.targetX + orbit, ty = state.targetY + Math.cos(now * 0.00019) * (idle ? 0.022 : 0);
-        const k = 38, damp = 9.5;
-        state.x += (tx - state.x) * Math.min(1, dt * k / damp); state.y += (ty - state.y) * Math.min(1, dt * k / damp);
-        const dpr = Math.min(MAX_DPR, devicePixelRatio || 1) * state.scale;
-        const w = Math.max(1, Math.round(front.clientWidth * (1 + 2 * maxBleedX) * dpr)), h = Math.max(1, Math.round(front.clientHeight * (1 + 2 * maxBleedY) * dpr));
-        if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; gl.viewport(0, 0, w, h); }
-        const D = 2.6, hw = 0.5 * (1 + 2 * maxBleedX), hh = CARD_ASPECT * 0.5 * (1 + 2 * maxBleedY), n = 0.1;
-        const proj = m4.frustum((-hw - state.x) * n / D, (hw - state.x) * n / D, (-hh - state.y) * n / D, (hh - state.y) * n / D, n, 30);
-        const view = m4.translate(-state.x, -state.y, -D);
-        const rot = m4.mul(m4.rotateY(state.x * 0.45), m4.rotateX(-state.y * 0.45));
-        const mvp = m4.mul(proj, m4.mul(view, rot));
-        gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.depthMask(true);
-        gl.useProgram(lp); gl.bindVertexArray(mesh.vao); gl.uniformMatrix4fv(lu.uMvp, false, mvp); gl.uniform1f(lu.uCardAspect, CARD_ASPECT); gl.uniform1f(lu.uDistance, D); gl.uniform1i(lu.uTex, 0);
-        const draw = (P, depthOnly) => {
-          const L = P.L, d = ((L.depth || 0) * state.amount / 100) * DEPTH_SCALE, d2 = ((L.depth2 ?? L.depth ?? 0) * state.amount / 100) * DEPTH_SCALE;
-          const full = { x: 0, y: 0, w: 1, h: 1 };
-          const meshRect = L.mesh || L.rect || full;
-          const texRect = L.texRect || (L.mesh ? L.rect : full);
-          const b = L.bleed || { x: 0, y: 0 };
-          gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, P.tex);
-          if (P.video && P.video.readyState >= 2) { gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, P.video); }
-          gl.uniform4f(lu.uMesh, meshRect.x, meshRect.y, meshRect.x + meshRect.w, meshRect.y + meshRect.h); gl.uniform2f(lu.uGrad, L.grad?.[0] ?? 0, L.grad?.[1] ?? 1);
-          gl.uniform4f(lu.uRect, texRect.x, texRect.y, texRect.w, texRect.h); gl.uniform1f(lu.uDepth, d); gl.uniform1f(lu.uDepth2, d2); gl.uniform1f(lu.uBleedX, b.x || 0); gl.uniform1f(lu.uBleedY, b.y || 0); gl.uniform1f(lu.uIsBleed, L.bleed ? 1 : 0);
-          gl.uniform1f(lu.uOpacity, depthOnly ? 1 : (L.opacity ?? 1)); gl.uniform1f(lu.uBias, Math.min(4, Math.abs(d) * 5)); gl.uniform1f(lu.uMask, L.bleed ? 0 : 1); gl.uniform1f(lu.uOutsideOnly, L.outsideOnly ? 1 : 0); gl.uniform1f(lu.uRadiusX, 0.066); gl.uniform1f(lu.uRadiusY, 0.055); gl.uniform1f(lu.uTime, now / 1000); gl.uniform1f(lu.uWarp, reduced() ? 0 : (L.warp || 0)); gl.uniform1f(lu.uTw, reduced() ? 0 : (L.tw || 0)); gl.uniform1f(lu.uPulse, reduced() ? 0 : (L.pulse || 0));
-          gl.uniform1f(lu.uAdditive, L.blend === "screen" || L.blend === "plus-lighter" ? 1 : 0);
-          gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_INT, 0);
-        };
-        gl.colorMask(false, false, false, false); prepared.filter((p) => !p.L.bleed).forEach((p) => draw(p, true)); gl.colorMask(true, true, true, true); gl.depthMask(false); prepared.filter((p) => !p.L.bleed).forEach((p) => { if (p.L.blend === "screen") gl.blendFunc(gl.ONE, gl.ONE); else gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); draw(p, false); });
-        gl.disable(gl.DEPTH_TEST); gl.depthMask(false); prepared.filter((p) => p.L.bleed).forEach((p) => { if (p.L.blend === "screen") gl.blendFunc(gl.ONE, gl.ONE); else gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); draw(p, false); });
-        if (particles.length) {
-          gl.useProgram(pp); gl.bindBuffer(gl.ARRAY_BUFFER, pb); gl.enableVertexAttribArray(ploc); gl.vertexAttribPointer(ploc, 3, gl.FLOAT, false, 0, 0); gl.uniformMatrix4fv(pu.uMvp, false, mvp); gl.uniform1f(pu.uTime, now); gl.uniform1f(pu.uCardAspect, CARD_ASPECT); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.depthMask(false); gl.blendFunc(gl.SRC_ALPHA, gl.ONE); for (const P of particles) { gl.bufferData(gl.ARRAY_BUFFER, P.data, gl.STREAM_DRAW); gl.drawArrays(gl.POINTS, 0, P.data.length / 3); } gl.disable(gl.DEPTH_TEST); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      function layer({l,tex,video},depthOnly=false){
+        const u=plan();
+        common(u);
+        gl.bindVertexArray(mesh.vao);
+        const b=video?null:l.bleed;
+        const r=b?{x:-b.x,y:-b.y,w:1+2*b.x,h:1+2*b.y}:l.rect||{x:0,y:0,w:1,h:1};
+        const d=l.depth||0, d2=l.depth2??d;
+        const pad = !l.bleed && !video && (d || d2) ? .18 : 0;
+        gl.uniform4f(u.uMesh,r.x-(r.x<=0?pad:0),r.y-(r.y<=0?pad:0),
+          r.x+r.w+(r.x+r.w>=1?pad:0),r.y+r.h+(r.y+r.h>=1?pad:0));
+        gl.uniform4f(u.uRect,r.x,r.y,r.w,r.h);
+        gl.uniform2f(u.uWindow,W,H); gl.uniform2f(u.uSize,w,h);
+        gl.uniform2f(u.uGrad,...(l.grad||[0,1]));
+        gl.uniform2f(u.uDepth,Math.max(-1,Math.min(1,d*scale/100)),Math.max(-1,Math.min(1,d2*scale/100)));
+        gl.uniform1f(u.uZoom,l.preset==="monolithe-frame"?1:zoom);
+        gl.uniform1f(u.uDof,l.dof===false?0:1);
+        gl.uniform1f(u.uWarp,l.warp||0);
+        gl.uniform1f(u.uTw,l.tw||0);
+        gl.uniform1f(u.uShock,mono && animated && d<-10?1:0);
+        gl.uniform1f(u.uOpacity, l.pulse ? .09 + .07 * Math.cos(4*t) : l.opacity ?? 1);
+        gl.uniform1i(u.uOutside,!!l.outsideOnly);
+        gl.uniform1i(u.uDepthPass,depthOnly);
+        bind(0,tex);
+        if(video && !depthOnly && video.readyState>=2)gl.texImage2D(tex2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,video);
+        gl.blendFunc(gl.ONE,l.blend==="plus-lighter"?gl.ONE:l.blend==="screen"?gl.ONE_MINUS_SRC_COLOR:gl.ONE_MINUS_SRC_ALPHA);
+        gl.drawElements(gl.TRIANGLES,mesh.count,gl.UNSIGNED_INT,0);
+      }
+      function drawDust(outer){
+        if(!dusts.length)return;
+        const u=dust();
+        common(u);
+        gl.uniform1f(u.uScale,scale);
+        gl.uniform1f(u.uWidth,w);
+        gl.uniform1i(u.uOuter,outer);
+        bind(0,atlas||planes[0]?.tex||null);
+        for(const p of dusts){
+          if(p.outer!==outer)continue;
+          gl.bindVertexArray(p.vao);
+          gl.uniform1i(u.uSprites,p.sprites);
+          gl.uniform1f(u.uOpacity,p.opacity);
+          gl.blendFunc(gl.ONE,p.sprites?gl.ONE_MINUS_SRC_ALPHA:gl.ONE);
+          if(p.sprites)gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,p.count);
+          else gl.drawArrays(gl.POINTS,0,p.count);
         }
-        state.frames++; if (now - state.lastFps > 1000) { if (state.frames < 40 && state.scale > 0.55) state.scale *= 0.8; state.frames = 0; state.lastFps = now; }
-        state.raf = requestAnimationFrame(render);
-      };
-      state.raf = requestAnimationFrame(render);
-      return true;
-    } catch (e) { console.warn("Parallaxe WebGL2 indisponible", e); canvas.remove(); return false; }
+      }
+      // Couleur dans l'ordre de la pile. La profondeur ne sert qu'à masquer la poussière.
+      gl.bindFramebuffer(gl.FRAMEBUFFER,scene.fbo);
+      gl.viewport(0,0,W,H);
+      gl.depthMask(true);
+      gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+      gl.enable(gl.BLEND);
+      for(const p of planes)if(!p.l.bleed)layer(p);
+      if(dusts.length){
+        gl.enable(gl.DEPTH_TEST);
+        gl.colorMask(false,false,false,false);
+        for(const p of planes)if(!p.l.bleed&&!p.l.pulse)layer(p,true);
+        gl.colorMask(true,true,true,true);
+        gl.depthMask(false);
+        drawDust(false);
+        gl.disable(gl.DEPTH_TEST);
+      }
+      gl.disable(gl.BLEND);
+      gl.bindVertexArray(vao);
+      gl.viewport(0,0,bw,bh);
+      const f=filter();
+      gl.uniform1i(f.uTex,0);
+      for(const [src,dest] of [[scene,horizontal],[horizontal,bloom]]){
+        gl.bindFramebuffer(gl.FRAMEBUFFER,dest.fbo);
+        bind(0,src.tex);
+        gl.uniform1i(f.uExtract,src===scene);
+        gl.uniform2f(f.uStep,src===scene?1/bw:0,src===scene?0:1/bh);
+        gl.drawArrays(gl.TRIANGLES,0,3);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+      gl.viewport(0,0,W,H);
+      const u=finish();
+      bind(0,scene.tex);bind(1,bloom.tex);bind(2,subject?.tex||scene.tex);
+      gl.uniform1i(u.uScene,0);gl.uniform1i(u.uBloom,1);gl.uniform1i(u.uSubject,2);
+      gl.uniform2f(u.uSpan,sx,sy*CARD_ASPECT);
+      gl.uniform2f(u.uTilt,x,y);
+      gl.uniform1f(u.uPixel,1/w);
+      gl.uniform1f(u.uTime,t);
+      gl.uniform1i(u.uMono,mono);
+      gl.uniform1i(u.uFrame,!custom);
+      gl.uniform1i(u.uAnimate,animated);
+      gl.drawArrays(gl.TRIANGLES,0,3);
+      gl.enable(gl.BLEND);
+      for(const p of planes)if(p.l.bleed)layer(p);
+      drawDust(true);
+      return canvas;
+    }
+    return {draw,mono,padX,padY,gl};
   }
 
-  function unmount() { if (!mounted) return; mounted.dead = true; cancelAnimationFrame(mounted.raf); try { mounted.cleanup?.(); } catch (e) {} mounted = null; }
-  window.CardParallaxGL = { mount, unmount, makePresetLayers };
+  let mounted=null;
+  function unmount(){
+    if(!mounted)return;
+    cancelAnimationFrame(mounted.raf);
+    mounted.canvas.remove();
+    mounted=null;
+  }
+  async function mount(layers,amount){
+    unmount();
+    if(reduced()||!layers.length)return false;
+    const front=document.getElementById("front"),card=document.getElementById("card");
+    const canvas=document.createElement("canvas");
+    canvas.className="card__gl-stack";
+    canvas.setAttribute("aria-hidden","true");
+    const state=mounted={canvas,raf:0};
+    try {
+      const renderer=await makeRenderer(canvas,layers,amount,Array.from(front.querySelectorAll(".plx-video")));
+      if(mounted!==state||!renderer)return false;
+      const {padX,padY,draw,gl}=renderer;
+      Object.assign(canvas.style,{left:-padX*100+"%",top:-padY*100+"%",width:(1+2*padX)*100+"%",height:(1+2*padY)*100+"%"});
+      const start=performance.now();
+      let since=start,frames=0,resolution=Math.min(2,devicePixelRatio||1);
+      const frame=now=>{
+        if(mounted!==state)return;
+        if(reduced()||gl.isContextLost()){
+          unmount();card.classList.remove("plx-gl");return;
+        }
+        const still=card.classList.contains("plx-still");
+        const axis=k=>still?0:Math.min(1,Math.max(-1,+card.style.getPropertyValue("--par-"+k)));
+        const t=(now-start)*Math.PI/7000;
+        draw(Math.max(1,front.clientWidth*resolution),Math.max(1,front.clientHeight*resolution),axis("x"),axis("y"),t,document.getElementById("animateFrame")?.checked!==false);
+        frames++;
+        if(!document.hidden && now-since>1500){
+          if(frames*1000/(now-since)<40)resolution=Math.max(.85,resolution*.8);
+          since=now;frames=0;
+        }
+        const mirror=document.querySelector(".stage.scene .card-reflection .card__gl-stack");
+        if(mirror){
+          if(mirror.width!==canvas.width||mirror.height!==canvas.height){
+            mirror.width=canvas.width;mirror.height=canvas.height;
+          }
+          const ctx=mirror.getContext("2d");
+          ctx.globalCompositeOperation="copy";
+          ctx.drawImage(canvas,0,0);
+        }
+        state.raf=requestAnimationFrame(frame);
+      };
+      frame(start);
+      const error=gl.getError();
+      if(error)throw Error("Erreur de dessin WebGL "+error);
+      front.appendChild(canvas);
+      return true;
+    } catch(e){
+      if(state===mounted)unmount();
+      console.warn("Repli CSS de la parallaxe",e);
+      return false;
+    }
+  }
+  window.CardParallaxGL={mount,unmount,makePresetLayers,makeRenderer};
 })();

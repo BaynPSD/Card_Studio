@@ -1938,7 +1938,16 @@ async function sendToHolo() {
     const { blob } = await renderPNG(2, "image/webp", 0.92, project, false);
     const pack = { flat: blob, amount: project.plxAmount ?? 1, layers: [] };
     const groups = depthGroups();
-    if (groups.some((g) => g.depth || g.depth2 || g.bleed || g.video || g.blend || g.particles)) {
+    const art = roleLayer("art");
+    if (art && !art.hidden && /monolithe|god[ _-]?candle/i.test(art.name || "")) {
+      pack.preset = "monolithe";
+      const frame = roleLayer("frame");
+      if (frame && !frame.hidden && frame.src !== "img/frames/irise.svg") {
+        const sub = {...project, layers:[frame], finish:{grain:0}};
+        const r = await renderPNG(1.5, "image/png", undefined, sub, false);
+        pack.layers.push({blob:r.blob, roles:["frame"],depth:0});
+      }
+    } else if (groups.some((g) => g.depth || g.depth2 || g.bleed || g.video || g.blend || g.particles)) {
       const rendered = [];
       for (const g of groups) {
         if (g.video) {
@@ -1969,7 +1978,6 @@ async function sendToHolo() {
         if (rec.item.video || rec.item.blob) pack.layers.push(rec.item);
       }
     }
-    if (/monolithe/i.test(project.name || "") || project.layers.some((l) => /monolithe/i.test(l.name || ""))) pack.preset = "monolithe";
     await idbPut("holo", pack);
     flushSave();
     await saveNow();

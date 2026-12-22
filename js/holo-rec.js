@@ -118,10 +118,16 @@
       const src = await loadImg(im.currentSrc || im.src);
       return { planes: [{ img: src, depth: 0, bleed: null, blend: "normal" }], amount: 0 };
     }
+    if (holoPlx.preset === "monolithe") {
+      const renderer = await CardParallaxGL.makeRenderer(document.createElement("canvas"), holoPlx.layers, still ? 0 : holoPlx.amount, []);
+      if (!renderer) throw Error("WebGL 2 requis pour la vidéo God Candle");
+      return { planes: [], renderer };
+    }
     const vids = [...card.querySelectorAll(".card__stack video")];
     let vi = 0;
     const planes = [];
     for (const L of holoPlx.layers) {
+      if (L.particles) continue;
       const P = { depth: L.depth || 0, bleed: L.bleed || null, outsideOnly: !!L.outsideOnly, blend: L.blend || "normal" };
       if (L.video) Object.assign(P, { video: vids[vi++], rect: L.rect, fit: L.fit, alignX: L.alignX, alignY: L.alignY, rot: L.rot || 0, opacity: L.opacity ?? 1, mask: L.mask ? await loadImg(L.mask).catch(() => null) : null });
       else P.img = await createImageBitmap(L.blob);
@@ -152,7 +158,7 @@
   }
 
   let busy = false;
-  btn.addEventListener("click", async () => {
+  async function record(manual = false) {
     if (busy) return;
     const mime = pickMime();
     if (!mime) { msg.textContent = "⚠ Ce navigateur ne sait pas enregistrer de vidéo — utilise Chrome ou Edge."; return; }
@@ -162,16 +168,17 @@
       const dur = +$v("recDur").value, fps = +$v("recFps").value, move = $v("recMove").value, q = +($v("recQ")?.value || 1440);
       const scene = document.getElementById("stage").classList.contains("scene");
       msg.textContent = "Préparation…";
-      const { planes, amount } = await collectPlanes();
+      const { planes, amount, renderer } = await collectPlanes();
       const cm = card.classList.contains("cm-card");
       const aspect = parseFloat(getComputedStyle(card).getPropertyValue("--card-aspect")) || (cm ? 0.7197 : 0.718);
       /* sortie : la scène seule (même cadrage que la page) */
-      const H = even(q), W = even(scene ? H * SCENE.ratio : H * 0.82);
-      const cardW = W * (scene ? SCENE.cardW : 0.62), cardH = cardW / aspect;
-      const cardX = (W - cardW) / 2, cardY = scene ? H * SCENE.top : (H - cardH) / 2;
+      const H = even(q), W = even(renderer ? H * .8 : scene ? H * SCENE.ratio : H * 0.82);
+      const cardW = W * (renderer ? .635 : scene ? SCENE.cardW : 0.62), cardH = cardW / aspect;
+      const cardX = (W - cardW) / 2, cardY = renderer ? H*.156 : scene ? H * SCENE.top : (H - cardH) / 2;
       /* carte composée (avec marge pour les pop-out) */
       const bx = Math.max(0, ...planes.map((p) => (p.bleed ? p.bleed.x : 0))), by = Math.max(0, ...planes.map((p) => (p.bleed ? p.bleed.y : 0)));
-      const mx = Math.ceil(cardW * bx) + 4, my = Math.ceil(cardH * by) + 4;
+      const mx = renderer ? cardW*renderer.padX : Math.ceil(cardW * bx) + 4;
+      const my = renderer ? cardH*renderer.padY : Math.ceil(cardH * by) + 4;
       const cc = document.createElement("canvas");
       cc.width = Math.ceil(cardW + 2 * mx); cc.height = Math.ceil(cardH + 2 * my);
       const c2 = cc.getContext("2d");
@@ -227,7 +234,7 @@
       const rf = document.createElement("canvas");
       rf.width = W; rf.height = H;
       const rc = rf.getContext("2d");
-      const amp = settings.rotMax || 14;
+      const amp = renderer ? Math.min(settings.rotMax, 10) : settings.rotMax;
       const pose = (t) => {
         const a = (t / dur) * Math.PI * 2;
         let rx, ry;
@@ -239,13 +246,23 @@
       const frame = (t) => {
         const { rx, ry } = pose(t);
         const px = Math.min(100, Math.max(0, 50 - rx * 3.5)), py = Math.min(100, Math.max(0, 50 + ry * 3.5));
-        compose((px - 50) / 50, (py - 50) / 50);
-        draw3D(cc, cc.width, cc.height, rx, ry, P3, [px / 100, py / 100], box, foilAmt, effectGlare);
-        const gx = cardX + cardW / 2 - gc.width / 2, gy = cardY + cardH / 2 - gc.height / 2;
+        const phase = (t % dur) / dur * Math.PI * 2;
+        const surface = renderer
+          ? renderer.draw(cardW, cardH, -rx / (amp || 1), ry / (amp || 1), phase, $v("animateFrame").checked)
+          : cc;
+        if (!renderer) compose((px - 50) / 50, (py - 50) / 50);
+        draw3D(surface, cc.width, cc.height, rx, ry, P3, [px / 100, py / 100], box,
+          renderer ? foilAmt * .16 : foilAmt, renderer ? effectGlare * .42 : effectGlare);
+        const hover = renderer ? Math.sin(phase*2)*cardW*.015 : 0;
+        const gx = cardX + cardW / 2 - gc.width / 2, gy = cardY + cardH / 2 - gc.height / 2 + hover;
         /* fond */
         if (bg) {
           const s = Math.max(W / bg.width, H / bg.height);
           ctx.drawImage(bg, (W - bg.width * s) / 2, (H - bg.height * s) / 2, bg.width * s, bg.height * s);
+          if (renderer) {
+            ctx.fillStyle = "rgba(0,5,9,.42)";
+            ctx.fillRect(0,0,W,H);
+          }
         } else {
           const g = ctx.createRadialGradient(W / 2, H * 0.45, 0, W / 2, H * 0.45, H * 0.8);
           g.addColorStop(0, "#1b2140"); g.addColorStop(1, "#06070d");
@@ -253,7 +270,7 @@
         }
         if (scene) {
           /* reflet au sol : la carte retournée, couchée dans la perspective du sol (comme la page), fondue */
-          const mirror = cardY + cardH + cardH * SCENE.gap;
+          const mirror = cardY + cardH + cardH * (renderer ? .056 : SCENE.gap) - hover;
           rc.globalCompositeOperation = "source-over";
           rc.clearRect(0, 0, W, H);
           const th = (SCENE.tilt * Math.PI) / 180, pp = cardW * 2.4;
@@ -275,7 +292,21 @@
           const gr = rc.createLinearGradient(0, mirror, 0, mirror + reach);
           gr.addColorStop(0, "rgba(0,0,0,.5)"); gr.addColorStop(0.3, "rgba(0,0,0,.22)"); gr.addColorStop(0.6, "rgba(0,0,0,.06)"); gr.addColorStop(0.85, "rgba(0,0,0,0)");
           rc.fillStyle = gr; rc.fillRect(0, 0, W, H);
+          ctx.save();
+          if (renderer) ctx.filter = "blur(" + H*.004 + "px)";
           ctx.drawImage(rf, 0, 0);
+          ctx.restore();
+          if (renderer) {
+            ctx.save();
+            ctx.translate(W/2,mirror);
+            ctx.scale(1,.082);
+            const pool=ctx.createRadialGradient(0,0,0,0,0,cardW*.7);
+            pool.addColorStop(0,"rgba(29,244,218,"+(.25+.07*Math.cos(4*phase))+")");
+            pool.addColorStop(1,"rgba(0,110,110,0)");
+            ctx.fillStyle=pool;
+            ctx.fillRect(-cardW,-cardW,2*cardW,2*cardW);
+            ctx.restore();
+          }
           /* ombre de contact */
           const cy = cardY + cardH + cardH * SCENE.gap * 0.45;
           const sh = ctx.createRadialGradient(W / 2, cy, 0, W / 2, cy, cardW * 0.45);
@@ -290,6 +321,14 @@
       };
       planes.forEach((P) => P.video && P.video.play().catch(() => {}));
       frame(0);
+      if (manual) {
+        window.__frame = t => { frame(t); return out; };
+        window.__ready = true;
+        busy = false;
+        btn.disabled = false;
+        msg.textContent = "Rendu image par image prêt";
+        return;
+      }
       /* 1er choix : encodage image par image → durée exacte (8 s = 8 s), aucune saccade */
       const bitrate = q >= 2160 ? 45e6 : q >= 1440 ? 26e6 : 15e6;
       if (window.VEnc && (await VEnc.pick(W, H, fps, bitrate))) {
@@ -347,5 +386,13 @@
     }
     btn.disabled = false;
     busy = false;
-  });
+  }
+  btn.addEventListener("click", () => record());
+  if (new URLSearchParams(location.search).has("render")) {
+    const ready = () => {
+      if (card.classList.contains("plx-gl")) record(true);
+      else if (performance.now() < 30000) requestAnimationFrame(ready);
+    };
+    ready();
+  }
 })();
