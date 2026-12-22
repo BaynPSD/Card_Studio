@@ -158,7 +158,8 @@
   const orbitMode = new URLSearchParams(location.search).get("orbit");
   const relay = orbitMode === "relay";
   const constellation = orbitMode === "stars";
-  const crown=["crown","solstice","abyss","atlas","nova","aurora"].indexOf(orbitMode);
+  const design=["crown","rift","wings"].indexOf(orbitMode);
+  const crown=design>=0 ? 0 : ["crown","solstice","abyss","atlas","nova","aurora"].indexOf(orbitMode);
   const study=crown>=0 ? 2 : ["moons","crown","comets","facets","iris","crystals","mirage","infinity"].indexOf(orbitMode)+1;
 
   // La nébuleuse est calculée une fois. Les trois profondeurs dérivent ensuite
@@ -527,6 +528,8 @@
     uniform vec4 uStars[6];
     const int study = ${study};
     const int crown = ${crown};
+    const int design = ${design};
+    const float orbitRadius = .396;
     const bool stellar = ${constellation ? "true" : "false"};
     const bool relay = ${relay ? "true" : "false"};
     uniform sampler2D uScene, uBloom, uSubject;
@@ -735,6 +738,42 @@
         }
       }
     }
+    // Deux nappes de fibres partent de la face arrière du cristal.
+    float plume(float x,float s,float side,float t){
+      float curl=sin(t*2.+side*.55+x*4.);
+      float tip=.38+.026*curl;
+      float u=clamp(x/tip,0.,1.4);
+      return -.095-.38*u*u+.043*u*curl+s*(.28*sin(2.4*u)+.092*u)
+             +.018*sin(u*7.+t*2.+s*4.)*u;
+    }
+    void wings(vec2 p,float t){
+      float x=abs(p.x-.009);
+      if(x<.069 || x>.475 || p.y>.23 || p.y<-.63) return;
+      float side=sign(p.x-.009);
+      float ink=0.;
+      for(int i=0;i<23;i++){
+        float s=float(i)/22.;
+        float end=.439-.102*s+.014*sin(3.*t+s*6.+side);
+        float dy=p.y-plume(x,s,side,t);
+        float fade=smoothstep(.08,.14,x)*(1.-smoothstep(end-.084,end,x));
+        float wave=gauss((x-.27-.14*sin(t*2.+s*2.+side))/.063);
+        ink+=(.24*gauss(dy/.0022)+.021*gauss(dy/.025))*fade*(.49+wave);
+        if(i%4==0){
+          float travel=fract(t*.31830989+s*2.35+.14*side);
+          float dx=x-mix(.115,end-.025,travel);
+          float bead=gauss(dx/.004)*gauss(dy/.006);
+          float tail=gauss(dx/.039)*gauss(dy/.003);
+          ink+=(.73*bead+.34*tail)*fade*sin(travel*3.14159265);
+        }
+      }
+      color.rgb+=mint*ink;
+    }
+    float fault(vec2 sky,float t){
+      float x=sky.x;
+      float rock=terrain(vec2(x*29.,7.))-.5;
+      float chip=terrain(vec2(x*113.,12.))-.5;
+      return sky.y+.47*x+.011*sin(x*24.+t)+.031*rock+.011*chip;
+    }
     void studyMarks(vec2 p,vec2 sky,float a,float opening,float t){
       for(int i=0;i<6;i++){
         if(i>=(study==1?2:study==4?6:4))break;
@@ -748,15 +787,25 @@
           delta=sky-mat2(cos(a),-sin(a),sin(a),cos(a))*pos;
           radius=.081;
         }else if(study==2){
-          float arc=(progress-.5)*2.19*side;
-          vec2 axis=vec2(side*cos(arc),sin(arc));
-          delta=sky-axis*.294;
-          fade=smoothstep(.035,.236,min(progress,1.-progress));
-          radius=.058;
-          float track=length(sky)-.294;
-          float arcMask=smoothstep(.12,.25,abs(sky.x))*step(0.,sky.x*side);
-          float ticks=pow(.5+.5*cos(84.*atan(sky.y,sky.x)-2.*t),9.);
-          color.rgb+=mint*arcMask*(line(track,.00024)*.066+line(track+.012,.003)*ticks*.107);
+          if(design==1){
+            // Les médaillons se détachent des deux lèvres de la faille.
+            if(i>=2) break;
+            float x=side*(.274+.071*age);
+            delta=sky-vec2(x,-.47*x+.028*sin(2.*t+side));
+            radius=.061*(.7+.3*fade);
+          }else if(design==2){
+            float x=.133+.246*progress;
+            float y=plume(x,.46+.32*cos(progress*3.14159),side,t);
+            delta=p-vec2(.009+side*x,y);
+            fade=smoothstep(.04,.25,min(progress,1.-progress));
+            radius=.051*(.65+.35*fade);
+          }else{
+            float arc=(progress-.5)*2.36;
+            vec2 pos=orbitRadius*side*vec2(cos(arc),opening*sin(arc));
+            delta=sky-mat2(cos(a),-sin(a),sin(a),cos(a))*pos;
+            fade=smoothstep(.015,.205,min(progress,1.-progress));
+            radius=.051+.008*side*sin(arc);
+          }
         }else if(study==3){
           float h=progress;
           float x=.31+.089*sin(h*5.+side*.78);
@@ -861,6 +910,7 @@
       vec2 breach=p-vec2(.009306,-.69478);
       // L'astre recule derrière la mèche. L'anneau passe devant le cadre.
       vec2 sky=p-vec2(.009306,uNetwork?-.403:-.359)-uTilt*vec2(.035,.022);
+      if(design==1)sky.y-=.036;
       if(uNetwork && study==5) sky+=uTilt*vec2(.024,.012);
       float radius=.228+.006*hit;
       if(orbital && cover>0.){
@@ -907,7 +957,24 @@
         vec3 planet=color.rgb*smoothstep(-uPixel,uPixel,r)
                    +vec3(.002,.016,.023)*step(r,0.)
                    +corona*(rim+halo*smoothstep(-.018,.002,r));
-        if(crown==0 && r<0.) planet+=lunarSurface(sky/radius,t);
+        if(crown==0 && r<0. && design!=2) planet+=lunarSurface(sky/radius,t);
+        if(design==1){
+          float split=fault(sky,t);
+          float width=.009+.005*sin(2.*t+.9);
+          float seam=abs(split)-width;
+          float reach=1.-smoothstep(.19,.29,abs(sky.x));
+          float vein=gauss(seam/.0028)+.39*gauss(seam/.024);
+          float rock=terrain(sky*85.);
+          planet=mix(planet,vec3(.001,.012,.016),reach*(1.-smoothstep(-.003,0.,seam)));
+          float ember=gauss((sky.x-.2*sin(t*3.))/.067);
+          planet+=mint*reach*vein*(.25+.49*rock+.26*ember);
+          planet+=mint*reach*gauss(split/.006)*(.16+.48*ember);
+          vec2 chip=vec2(sky.x*62.,sky.y*83.+.45*sin(t+sky.x*18.));
+          float shards=terrainHash(floor(chip));
+          float shape=dot(abs(fract(chip)-.5),vec2(.9,1.3));
+          planet+=mint*step(.77,shards)*(1.-smoothstep(.13,.21,shape))*gauss(split/.044)*reach*.57;
+        }
+        if(design==2)planet=color.rgb;
         float wick=(1.-smoothstep(.012,.015,abs(breach.x)))*step(-.32,p.y);
         vec2 st=(p/vec2(1.07,1.48683)+.5-vec2(.39564,.21875))/vec2(.22848,.53590);
         float body=texture(uSubject,clamp(st,0.,1.)).a*step(0.,st.y)*step(0.,min(st.x,1.-st.x));
@@ -943,6 +1010,7 @@
         float glow=gauss((d+.010+tilt*.003)/.013)*(.04+.12*spec+.32*sweep);
         color+=vec4(metal,1.)*glow;
       }
+      if(design==2)wings(p-uTilt*.009,t);
       if(orbital && (abs(sky.y)<.4 || (stellar && p.y<.24) || study>0)){
         float a=.27+.08*sin(t)+.09*uTilt.x;
         if(uNetwork) a=.225+.018*sin(t)+.03*uTilt.x;
@@ -956,10 +1024,11 @@
         }
         float opening=.19+.052*cos(t)+.04*uTilt.y;
         if(uNetwork) opening=.255+.008*cos(t)+.008*uTilt.y;
+        if(study==2) opening=.36+.015*cos(t)+.012*uTilt.y;
         q.y/=opening;
         float r=length(q);
         float theta=atan(q.y,q.x);
-        float orbit=.586+(uNetwork?0.:.012*hit);
+        float orbit=study==2?orbitRadius:.586+(uNetwork?0.:.012*hit);
         float dr=r-orbit;
         float nearSide=smoothstep(-.09,.09,q.y);
         float visibility=mix(smoothstep(radius,radius+.01,length(sky))*.55,1.,nearSide);
@@ -978,7 +1047,7 @@
           if(crown==1) tone=vec3(1.,.65,.27);
           if(crown==2) tone=vec3(.12,.7,1.);
           if(crown==4) tone=mix(vec3(.71,.34,1.),mint,shimmer);
-          color+=vec4(tone,1.)*visibility*strand*(.6+.4*shimmer);
+          if(design<1)color+=vec4(tone,1.)*visibility*strand*(.6+.4*shimmer);
         }else{
           color+=vec4(mix(mint,vec3(1.,.96,.79),glint),1.)*visibility*power*(uNetwork?.53:1.);
         }
