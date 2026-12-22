@@ -154,8 +154,10 @@
       }
       color=vec4(sum*.28,1.);
     }`;
+  const eclipse = new URLSearchParams(location.search).has("eclipse");
   const composite = `#version 300 es
     precision highp float;
+    const bool orbital = ${eclipse ? "true" : "false"};
     uniform sampler2D uScene, uBloom, uSubject;
     uniform vec2 uSpan, uTilt;
     uniform float uTime, uPixel;
@@ -187,6 +189,27 @@
       float sheen=gauss((p.x+.38*p.y-tilt)*6.);
       color.rgb+=cover*(vec3(.014,.028,.034)*sheen);
       vec2 breach=p-vec2(.009306,-.69478);
+      // L'astre recule derrière la mèche. L'anneau passe devant le cadre.
+      vec2 sky=p-vec2(.009306,-.359)-uTilt*vec2(.035,.022);
+      float radius=.228+.006*hit;
+      if(orbital && cover>0.){
+        float wave=uAnimate?gauss((p.y-.95+age*2.15-.42*p.x*p.x)/.108):0.;
+        color.rgb+=color.rgb*vec3(.21,.56,.52)*wave;
+        float r=length(sky)-radius;
+        float angle=atan(sky.y,sky.x);
+        float light=pow(.5+.5*cos(angle+1.97+.54*sin(t*2.)),4.);
+        float rays=.76+.13*sin(angle*47.+t*2.)+.11*sin(angle*89.-t*3.);
+        float halo=exp(-abs(r)*19.)*rays*(.19+light*.64+hit*.33);
+        float rim=line(r,.0009)*(.28+light)+gauss(r/.006)*(.12+light*.48);
+        vec3 corona=mix(mint,vec3(.94,1.,.84),light*.82);
+        vec3 planet=color.rgb*smoothstep(-uPixel,uPixel,r)
+                   +vec3(.002,.016,.023)*step(r,0.)
+                   +corona*(rim+halo*smoothstep(-.018,.002,r));
+        float wick=(1.-smoothstep(.012,.015,abs(breach.x)))*step(-.32,p.y);
+        vec2 st=(p/vec2(1.07,1.48683)+.5-vec2(.39564,.21875))/vec2(.22848,.53590);
+        float body=texture(uSubject,clamp(st,0.,1.)).a*step(0.,st.y)*step(0.,min(st.x,1.-st.x));
+        color.rgb=mix(color.rgb,planet,cover*(1.-max(wick,body)));
+      }
       if(uFrame && abs(d)<.055){
         // Biseau d'obsidienne, deux filets polis et des graduations gravées.
         float edge=1.-smoothstep(.013,.016,-d);
@@ -210,6 +233,27 @@
         color.rgb+=cover*(metal*light*rails+(.53+.45*sin(t*3.+arc*4.))*mint*(tick+studs));
         float glow=gauss((d+.010+tilt*.003)/.013)*(.04+.12*spec+.32*sweep);
         color+=vec4(metal,1.)*glow;
+      }
+      if(orbital && abs(sky.y)<.4){
+        float a=.27+.08*sin(t)+.09*uTilt.x;
+        vec2 q=mat2(cos(a),sin(a),-sin(a),cos(a))*sky;
+        float opening=.19+.052*cos(t)+.04*uTilt.y;
+        q.y/=opening;
+        float r=length(q);
+        float theta=atan(q.y,q.x);
+        float orbit=.586+.012*hit;
+        float dr=r-orbit;
+        float nearSide=smoothstep(-.09,.09,q.y);
+        float visibility=mix(smoothstep(radius,radius+.01,length(sky))*.55,1.,nearSide);
+        float dust=fract(sin(dot(floor(p*860.),vec2(41.3,17.1)))*4153.);
+        float bands=.52+.26*sin(dr*352.+sin(theta*3.-t*4.))+.22*cos(dr*710.);
+        float disk=gauss((dr+.036)/.054)*bands*(.16+.58*dust);
+        float rails=gauss(dr/.005)+.38*gauss((dr+.086)/.003)+.21*gauss((dr-.027)/.0025);
+        float glint=pow(.5+.5*cos(theta-t*2.-.54),65.);
+        float power=(disk+rails+gauss(dr/.022)*.15)*(.51+glint+hit*.35);
+        vec2 moon=(q-orbit*vec2(cos(t*2.+.54),sin(t*2.+.54)))*vec2(1.,opening);
+        power+=gauss(length(moon)/.009)+.46*gauss(length(moon)/.035);
+        color+=vec4(mix(mint,vec3(1.,.96,.79),glint),1.)*visibility*power;
       }
       // La mèche prolonge exactement la bande de matière du sujet à z=0.
       vec2 art=p/vec2(1.07,1.48683)+.5;
@@ -339,7 +383,7 @@
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
     const mono=layers.some(l=>l.subject);
     const custom=layers.find(l=>l.preset==="monolithe-frame");
-    const padX=Math.max(.07,...layers.map(l=>l.bleed?.x||0));
+    const padX=Math.max(mono && eclipse ? .21 : .07,...layers.map(l=>l.bleed?.x||0));
     const padY = Math.max(mono ? .225 : .07, ...layers.map(l => l.bleed?.y || 0));
     const sx=1+2*padX, sy=1+2*padY;
     const pass=(v,f)=>{
