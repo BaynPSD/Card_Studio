@@ -154,10 +154,30 @@
       }
       color=vec4(sum*.28,1.);
     }`;
-  const eclipse = new URLSearchParams(location.search).has("eclipse");
+  const ecosystem = new URLSearchParams(location.search).has("orbit");
+  const eclipse = ecosystem || new URLSearchParams(location.search).has("eclipse");
+  // Deux séries de six gravures. L'ordre correspond aux canaux du masque GLSL.
+  const marks = [
+    "hyperlend.webp","kinetiq.png","felix-vaults.webp","unit.webp","borsa.png","xyz.webp",
+    "project-x.webp","hyperbeat-earn.webp","hypurrfi.webp","ventuals.webp","based.png","morpho-blue.webp"
+  ];
+  async function loadMarks(gl) {
+    const sheet=document.createElement("canvas");
+    sheet.width=1024;
+    sheet.height=768;
+    const ctx=sheet.getContext("2d");
+    await Promise.all(marks.map(async (name,i)=>{
+      const source=await imageSource("img/monolithe/orbit/"+name);
+      ctx.drawImage(source,(i%4)*256,Math.floor(i/4)*256,256,256);
+      source.close?.();
+    }));
+    return texture(gl,sheet);
+  }
   const composite = `#version 300 es
     precision highp float;
     const bool orbital = ${eclipse ? "true" : "false"};
+    uniform bool uNetwork;
+    uniform sampler2D uMarks;
     uniform sampler2D uScene, uBloom, uSubject;
     uniform vec2 uSpan, uTilt;
     uniform float uTime, uPixel;
@@ -171,6 +191,57 @@
     float line(float d,float w){return 1.-smoothstep(w,w+uPixel,abs(d));}
     float gauss(float x){return exp(-x*x);}
     vec3 mint=vec3(.27,1.,.86);
+    // On ne conserve que le relief du signe, sans le fond de l'icône.
+    float engraving(int id, vec2 v) {
+      const float scale[12]=float[12](.45,.65,.59,.46,.54,.48,.44,.49,.42,.49,.69,.52);
+      vec2 cell=vec2(id%4,id/4);
+      vec2 st=v*scale[id]+.5;
+      if(id==2) st.y+=.05;
+      if(any(greaterThan(abs(st-.5),vec2(.495)))) return 0.;
+      vec4 c=textureLod(uMarks,(cell+st)/vec2(4.,3.),1.4);
+      if(id==1 || id==10) return c.a;
+      if(id==3) return smoothstep(.10,.57,c.b)*(.55+.45*c.g);
+      if(id==4 || id==11) return smoothstep(.18,.92,c.r);
+      if(id==5) return smoothstep(.22,.86,c.r);
+      if(id==8) return smoothstep(.07,.28,c.r-c.g);
+      return 1.-smoothstep(.10,.76,c.g);
+    }
+    void satellites(vec2 q,float opening,float a,float orbit,float t){
+      // Deux ailes, toujours à distance du logo central, sur la même ellipse.
+      bool left=q.x<0.;
+      float phase=t+.07*sin(t*2.);
+      for(int i=0;i<3;i++){
+        float shift=phase-.085*float(i)+.08;
+        float change=cos(shift);
+        float size=smoothstep(.0,.21,abs(change));
+        float angle=(float(i)-1.)*.91+.13*sin(shift*2.);
+        if(left) angle=3.14159265-angle;
+        float front=sin(angle);
+        vec2 delta=(q-orbit*vec2(cos(angle),front))*vec2(1.,opening);
+        if(dot(delta,delta)>.015) continue;
+        vec2 local=mat2(cos(a),-sin(a),sin(a),cos(a))*delta;
+        float flash=pow(.5+.5*cos(angle-t*2.-.54),45.);
+        float radius=(.061+.009*front+.005*flash)*(.46+.54*size);
+        vec2 v=local/radius;
+        float r=length(v);
+        float edge=1.-smoothstep(1.-uPixel/radius,1.+uPixel/radius,r);
+        int id=i+(left?0:3)+(change<0.?6:0);
+        float mark=engraving(id,v);
+        float bevel=engraving(id,v+vec2(.028,.033))-mark;
+        float gleam=gauss((v.x+.52*v.y-1.12*sin(t*3.+angle))/.24);
+        float cut=pow(.5+.5*cos(atan(v.y,v.x)*2.+angle+t*2.),5.);
+        vec3 ice=mix(mint,vec3(.93,1.,.94),.25+gleam*.5+flash*.23);
+        vec3 glass=vec3(.002,.021,.028)+mint*(.035*gleam+.14*pow(min(r,1.),6.)*cut);
+        float grain=fract(sin(dot(floor(local*980.),vec2(37.1,81.7)))*731.);
+        glass+=ice*(mark*(.73+.10*front+.32*gleam+.32*flash+.19*grain)+max(bevel,0.)*.68);
+        glass+=mint*gauss((r-.91)/.042)*(.11+.32*cut);
+        color=mix(color,vec4(glass,1.),size*edge);
+        float rim=line(length(local)-radius,.00055)*(.13+.84*cut);
+        rim+=line(length(local)-radius*1.13,.0003)*cut*.64;
+        rim+=gauss((r-1.08)/.14)*step(.94,grain)*cut;
+        color+=vec4(ice,1.)*size*(rim+gauss((r-1.)/.21)*(.09+flash*.3));
+      }
+    }
     void main() {
       // Intersection du rayon avec z=0 dans la projection hors axe.
       vec2 p=(uv-.5)*vec2(1.,-1.)*uSpan;
@@ -189,6 +260,12 @@
       float sheen=gauss((p.x+.38*p.y-tilt)*6.);
       color.rgb+=cover*(vec3(.014,.028,.034)*sheen);
       vec2 breach=p-vec2(.009306,-.69478);
+      // Le courant naît au niveau de l'anneau et dessine le cadre puis la mèche.
+      float cycle=uNetwork && uAnimate ? abs(sin(.5*t)) : 1.;
+      float ignition=smoothstep(.015,.37,cycle);
+      float travel=abs(p.y+.35+.25*p.x);
+      float reveal=smoothstep(travel-.08,travel+.13,cycle*3.25);
+      if(uNetwork) color*=.47+.53*reveal;
       // L'astre recule derrière la mèche. L'anneau passe devant le cadre.
       vec2 sky=p-vec2(.009306,-.359)-uTilt*vec2(.035,.022);
       float radius=.228+.006*hit;
@@ -233,11 +310,17 @@
         color.rgb+=cover*(metal*light*rails+(.53+.45*sin(t*3.+arc*4.))*mint*(tick+studs));
         float glow=gauss((d+.010+tilt*.003)/.013)*(.04+.12*spec+.32*sweep);
         color+=vec4(metal,1.)*glow;
+        if(uNetwork){
+          float trace=gauss((travel-cycle*3.25)/.061);
+          color*=mix(.12+.88*reveal,1.,smoothstep(.017,.054,-d));
+          color+=vec4(mint,1.)*trace*gauss(d/.018);
+        }
       }
       if(orbital && abs(sky.y)<.4){
         float a=.27+.08*sin(t)+.09*uTilt.x;
         vec2 q=mat2(cos(a),sin(a),-sin(a),cos(a))*sky;
         float opening=.19+.052*cos(t)+.04*uTilt.y;
+        if(uNetwork) opening=.253+.028*cos(t)+.018*uTilt.y;
         q.y/=opening;
         float r=length(q);
         float theta=atan(q.y,q.x);
@@ -254,6 +337,7 @@
         vec2 moon=(q-orbit*vec2(cos(t*2.+.54),sin(t*2.+.54)))*vec2(1.,opening);
         power+=gauss(length(moon)/.009)+.46*gauss(length(moon)/.035);
         color+=vec4(mix(mint,vec3(1.,.96,.79),glint),1.)*visibility*power;
+        if(uNetwork) satellites(q,opening,a,orbit,t);
       }
       // La mèche prolonge exactement la bande de matière du sujet à z=0.
       vec2 art=p/vec2(1.07,1.48683)+.5;
@@ -263,17 +347,19 @@
         float v=mix(1135.,1320.,band)/4736.;
         vec4 wick=texture(uSubject,(vec2(art.x,v)-vec2(.39564,.21875))/vec2(.22848,.53590));
         wick.rgb+=mint*wick.a*(1.-smoothstep(-.19,.25,y))*.72;
+        if(uNetwork) wick*=smoothstep(-.02,.0,y+.19*ignition);
         color=wick+color*(1.-wick.a);
       }
       if(y<.08){
         float beam=gauss(x/.0024)*.83+gauss(x/.015)*.16;
         float flare=gauss(y/.0025)*exp(-abs(x)*12.)+gauss(x/.022)*gauss(y/.018)*.55;
-        float power=flare*(.64+.26*pulse+hit)+beam*(1.-smoothstep(.18,.307,-y))*step(y,-.187);
+        float tip=y+.19*ignition;
+        float power=flare*(.64+.26*pulse+hit)+beam*(1.-smoothstep(.0,.117,-tip))*step(tip,.003);
         if(uFrame && abs(x)<.095 && y>-.01){
           float crack=abs(x)*(.21+.08*sign(x))+.0025*sin(290.*x)+.002*sin(94.*x);
           power+=(line(y-crack,.0006)+line(y+crack*.7-.01,.0004))*exp(-abs(x)*31.)*(.46+hit);
         }
-        color+=vec4(.55,1.,.91,1.)*power;
+        color+=vec4(.55,1.,.91,1.)*power*ignition;
       }
     }`;
   function program(gl, vs, fs) {
@@ -383,7 +469,7 @@
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
     const mono=layers.some(l=>l.subject);
     const custom=layers.find(l=>l.preset==="monolithe-frame");
-    const padX=Math.max(mono && eclipse ? .21 : .07,...layers.map(l=>l.bleed?.x||0));
+    const padX=Math.max(mono && eclipse ? (ecosystem ? .26 : .21) : .07,...layers.map(l=>l.bleed?.x||0));
     const padY = Math.max(mono ? .225 : .07, ...layers.map(l => l.bleed?.y || 0));
     const sx=1+2*padX, sy=1+2*padY;
     const pass=(v,f)=>{
@@ -408,6 +494,10 @@
       return {l,video,tex:texture(gl,src,!video)};
     }));
     const subject=planes.find(p=>p.l.subject);
+    const symbols=mono && ecosystem ? await loadMarks(gl).catch(e=>{
+      console.warn("Gravures indisponibles, retour à Éclipse",e);
+      return null;
+    }) : null;
     const dusts=[];
     let seed=127;
     const random=()=> (seed=seed*16807%2147483647)/2147483647;
@@ -539,6 +629,9 @@
       gl.viewport(0,0,W,H);
       const u=finish();
       bind(0,scene.tex);bind(1,bloom.tex);bind(2,subject?.tex||scene.tex);
+      bind(3,symbols||scene.tex);
+      gl.uniform1i(u.uMarks,3);
+      gl.uniform1i(u.uNetwork,!!symbols);
       gl.uniform1i(u.uScene,0);gl.uniform1i(u.uBloom,1);gl.uniform1i(u.uSubject,2);
       gl.uniform2f(u.uSpan,sx,sy*CARD_ASPECT);
       gl.uniform2f(u.uTilt,x,y);
