@@ -2183,7 +2183,7 @@ function setParallaxStack(layers, amount = 1, preset = null) {
   document.getElementById("frameControl").hidden = !mono;
   if (!mono && !layers?.length) { holoPlx = null; return; }
   if (mono) {
-    document.getElementById("recDur").value = "14";
+    document.getElementById("recDur").value = new URLSearchParams(location.search).has("orbit") ? "28" : "14";
     document.getElementById("recFps").value = "30";
     document.getElementById("recQ").value = "1350";
   }
@@ -2671,6 +2671,11 @@ async function holoRestore() {
   if (new URLSearchParams(location.search).has("god-candle")) {
     document.body.classList.add("god-demo");
     document.title = "God Candle — Card Studio";
+    if(new URLSearchParams(location.search).has("orbit")){
+      settings.rotMax=5;
+      rotMaxInput.value=5;
+      rotOut.textContent="5°";
+    }
     setCmShape(true);
     applyEffect("basic");
     setParallaxStack([], 1, "monolithe");
